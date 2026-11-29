@@ -20,3 +20,5 @@ jobs:
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+
+          RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
