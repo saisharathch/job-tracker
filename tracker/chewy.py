@@ -1,5 +1,6 @@
 """Chewy public career pages, using stable requisition IDs and full JSON-LD JDs."""
 import re
+import json
 from urllib.parse import urljoin, urlparse
 from html import unescape
 from . import custom
@@ -21,6 +22,20 @@ def links(html):
             result.setdefault(m[1].upper(), url.split('?')[0].split('#')[0])
     return result
 
+def search_counts(html):
+    """Read the public embedded Phenom search response, not unrelated counters."""
+    match = re.search(r'"eagerLoadRefineSearch"\s*:\s*', html)
+    if match:
+        try:
+            data, _ = json.JSONDecoder().raw_decode(html[match.end():])
+            hits, total = data.get('hits'), data.get('totalHits')
+            if data.get('status') == 200 and type(hits) is int and type(total) is int and 0 <= hits <= total:
+                return hits, total
+        except (ValueError, TypeError, AttributeError):
+            pass
+    return None
+
+
 def checked_get(url):
     if not custom.allowed(url):
         raise ValueError('robots.txt disallows ' + url)
@@ -39,11 +54,15 @@ def browser_get(url):
             if response and response.status >= 400:
                 raise ValueError(f'Chewy returned HTTP {response.status}')
             selector = 'a[href*="/us/en/job/"]' if '/job/' not in url else 'script[type="application/ld+json"]'
+            initial = page.content()
+            counts = search_counts(initial) if '/job/' not in url else None
+            if counts and counts[0] == 0:
+                return initial
             try:
                 page.locator(selector).first.wait_for(state='attached', timeout=30000)
             except BrowserTimeout:
                 html = page.content()
-                if ('/job/' not in url and links(html)) or ('/job/' in url and custom.parse_jsonld(html)):
+                if ('/job/' not in url and (links(html) or (search_counts(html) is not None and search_counts(html)[0] == 0))) or ('/job/' in url and custom.parse_jsonld(html)):
                     return html
                 from pathlib import Path
                 debug = Path('chewy-debug')
@@ -61,21 +80,38 @@ def browser_get(url):
 def fetch():
     found = {}
     browser_mode = False
+    total = None
     for offset in range(0, 200, 10):
         list_url = URL if offset == 0 else URL.rstrip('/') + f'?from={offset}&s=1'
         html = browser_get(list_url) if browser_mode else checked_get(list_url)
         page = links(html)
         if not page and offset == 0:
             browser_mode = True
-            page = links(browser_get(list_url))
+            html = browser_get(list_url)
+            page = links(html)
+        counts = search_counts(html)
+        if counts is not None:
+            hits, total = counts
+            if hits == 0:
+                if offset >= total and len(found) >= total:
+                    break
+                raise ValueError(f'Chewy returned an empty page before all {total} jobs were collected')
         fresh = set(page) - set(found)
         if not fresh:
+            if total is not None and len(found) < total:
+                raise ValueError(f'Chewy pagination repeated before collecting all {total} jobs')
             break
         found.update(page)
-        if len(page) < 10:
+        if total is not None and len(found) >= total:
+            break
+        if total is None and len(page) < 10:
             break
     else:
         raise ValueError('pagination safety limit reached')
+    if total is not None and len(found) < total:
+        raise ValueError(f'Incomplete Chewy collection: {len(found)} of {total} jobs')
+    if total == 0 and not found:
+        return []
     if not found:
         raise ValueError('No Chewy requisition links found; site may require JavaScript')
     jobs = []
