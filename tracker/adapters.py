@@ -21,6 +21,7 @@ ATS_PATTERNS = [
     ("greenhouse", r"(?:boards|job-boards)\.greenhouse\.io/(?!embed)([\w-]+)"),
     ("ashby",      r"jobs\.ashbyhq\.com/([\w.%-]+)"),
     ("lever",      r"jobs\.lever\.co/([\w-]+)"),
+    ("smartrecruiters", r"jobs\.smartrecruiters\.com/([\w-]+)"),
 ]
 
 
@@ -122,7 +123,35 @@ def fetch_lever(token, company):
     return jobs
 
 
-ADAPTERS = {"greenhouse": fetch_greenhouse, "ashby": fetch_ashby, "lever": fetch_lever}
+def fetch_smartrecruiters(token, company):
+    base = f"https://api.smartrecruiters.com/v1/companies/{token}/postings"
+    jobs, offset = [], 0
+    while True:
+        data = _get_json(base, limit=100, offset=offset)
+        entries = data["content"]
+        total = int(data["totalFound"])
+        for j in entries:
+            loc = j.get("location") or {}
+            if str(loc.get("country", "")).upper() != "US":
+                continue
+            detail = _get_json(base + "/" + str(j["id"]))
+            sections = (detail.get("jobAd") or {}).get("sections") or {}
+            desc = "\n".join(clean_html(v.get("text", "")) for v in sections.values() if isinstance(v, dict))
+            if not desc:
+                raise ValueError("Missing SmartRecruiters description")
+            location = ", ".join(str(loc[k]) for k in ("city","region","country") if loc.get(k))
+            jobs.append(Job("smartrecruiters", token, company, str(j["id"]), j.get("name",""), location, "",
+                            find_salary(desc), _date(j.get("releasedDate")),
+                            f"https://jobs.smartrecruiters.com/{token}/{j['id']}", desc, bool(loc.get("remote"))))
+        offset += len(entries)
+        if offset >= total:
+            break
+        if not entries or offset > 10000:
+            raise ValueError("Incomplete SmartRecruiters pagination")
+    return jobs
+
+
+ADAPTERS = {"greenhouse": fetch_greenhouse, "ashby": fetch_ashby, "lever": fetch_lever, "smartrecruiters": fetch_smartrecruiters}
 
 
 def fetch_jobs(ats, token, company):
