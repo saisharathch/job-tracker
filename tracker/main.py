@@ -9,13 +9,16 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from . import aggregators, config, custom, filters, matcher, sheet, chewy
+from . import aggregators, config, custom, filters, matcher, sheet, chewy, enrich
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from .dedupe import dedupe
 
 
 def to_row(job, match):
+    score, missing = enrich.resume_match(match['tech_stack'])
     return {
+        "experience_required": enrich.experience(job.description),
+        "resume_skill_match_pct": score, "missing_resume_skills": missing,
         "job_key": job.key, "company": job.company, "title": job.title,
         "role_type": match["role_type"], "seniority": match["seniority"],
         "tech_stack": match["tech_stack"], "match_tier": match["match_tier"],
@@ -91,6 +94,7 @@ def run(only="all"):
     sh = sheet.connect()
     legacy_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
     errors, fetched_ok, all_jobs = [], set(), []
+    complete = set()
 
     if only in ("all", "ats"):
         companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"]]
@@ -99,8 +103,11 @@ def run(only="all"):
             futures = {pool.submit(fetch_company, c): c for c in companies}
             for fut, c in futures.items():
                 try:
-                    all_jobs += fut.result()
+                    fetched = fut.result()
+                    all_jobs += fetched
                     fetched_ok.add(c["company"])
+                    if fetched and c['ats_type'] in ADAPTERS and all(j.description.strip() for j in fetched):
+                        complete.add(c['company'])
                 except Exception as e:
                     errors.append(f"{c['company']}: {e}")
         for c in companies:                      # write discovered ATS info back (main thread)
@@ -117,7 +124,7 @@ def run(only="all"):
 
     current, ex = match_all(all_jobs)
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
-    stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now)
+    stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs})
 
     log_ws.append_row([now, len(fetched_ok), len(errors), len(all_jobs), len(current),
                        stats["new"], stats["still_active"], stats["closed"], "; ".join(errors)[:500],
