@@ -16,9 +16,9 @@ def links(html):
     for raw in re.findall(r'''(?:href|"url"|"jobUrl")\s*[:=]\s*["']([^"']+)["']''', unescape(html), re.I):
         url = urljoin(URL, raw.replace(r'\/', '/'))
         p = urlparse(url)
-        m = re.match(r'/us/en/job/(R\d+)(?:/|$)', p.path, re.I)
+        m = re.match(r'/us/en/job/((?:R\d+|[A-Za-z0-9_-]*R\d+[A-Za-z0-9_-]*))(?:/|$)', p.path, re.I)
         if p.scheme == 'https' and p.netloc == 'careers.chewy.com' and m:
-            result[m[1].upper()] = 'https://careers.chewy.com/us/en/job/' + m[1].upper()
+            result.setdefault(m[1].upper(), url.split('?')[0].split('#')[0])
     return result
 
 def checked_get(url):
@@ -26,11 +26,34 @@ def checked_get(url):
         raise ValueError('robots.txt disallows ' + url)
     return custom._fetch_text(url)
 
+def browser_get(url):
+    if not custom.allowed(url):
+        raise ValueError('robots.txt disallows ' + url)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            response = page.goto(url, wait_until='domcontentloaded', timeout=60000)
+            if response and response.status >= 400:
+                raise ValueError(f'Chewy returned HTTP {response.status}')
+            selector = 'a[href*="/us/en/job/"]' if '/job/' not in url else 'script[type="application/ld+json"]'
+            page.locator(selector).first.wait_for(state='attached', timeout=30000)
+            return page.content()
+        finally:
+            browser.close()
+
+
 def fetch():
     found = {}
+    browser_mode = False
     for offset in range(0, 200, 10):
-        html = checked_get(URL if offset == 0 else URL.rstrip('/') + f'?from={offset}&s=1')
+        list_url = URL if offset == 0 else URL.rstrip('/') + f'?from={offset}&s=1'
+        html = browser_get(list_url) if browser_mode else checked_get(list_url)
         page = links(html)
+        if not page and offset == 0:
+            browser_mode = True
+            page = links(browser_get(list_url))
         fresh = set(page) - set(found)
         if not fresh:
             break
@@ -43,7 +66,9 @@ def fetch():
         raise ValueError('No Chewy requisition links found; site may require JavaScript')
     jobs = []
     for jid, url in found.items():
-        postings = custom.parse_jsonld(checked_get(url))
+        postings = custom.parse_jsonld(browser_get(url) if browser_mode else checked_get(url))
+        if not postings and not browser_mode:
+            postings = custom.parse_jsonld(browser_get(url))
         if not postings:
             raise ValueError('No full JobPosting data for ' + jid)
         if len(postings) != 1:
