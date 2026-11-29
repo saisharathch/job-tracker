@@ -117,7 +117,7 @@ def ensure_tabs(sh):
 def company_tab(sh, name):
     import re
     import gspread
-    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog"}:
+    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters"}:
         raise ValueError(f"Invalid or reserved company tab name: {name!r}")
     try:
         ws = sh.worksheet(name)
@@ -189,6 +189,7 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
             stats[key] += counts[key]
     refresh_view(sh, "Dashboard", ["company","total","active","new_this_run","applied","closed"], summary)
     refresh_view(sh, "Recent jobs", ["posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status"], sorted(recent, reverse=True))
+    refresh_recruiter_queue(sh, summary)
     return stats
 
 
@@ -247,3 +248,25 @@ def format_company(sh, ws):
     ]:
         requests.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": ws.id,"startRowIndex": 1,"startColumnIndex": 0,"endColumnIndex": len(COMPANY_JOB_HEADERS)}], "booleanRule": {"condition": {"type": "CUSTOM_FORMULA","values": [{"userEnteredValue": formula}]}, "format": {"backgroundColor": color}}}}})
     sh.batch_update({"requests": requests})
+
+def refresh_recruiter_queue(sh, summary):
+    from urllib.parse import urlencode
+    headers = ["company", "linkedin_people_search", "public_web_search", "recruiter_name",
+               "recruiter_title", "linkedin_profile", "job_url", "association_evidence",
+               "outreach_status", "date_contacted", "follow_up_date", "notes"]
+    ws = _get_or_create(sh, "Recruiters", headers)
+    if ws.row_values(1) != headers:
+        raise ValueError("Recruiters header mismatch; no outreach data overwritten")
+    existing = {r[0].strip().casefold() for r in ws.get_all_values()[1:] if r and r[0].strip()}
+    rows = []
+    for name, *_ in summary:
+        if name.casefold() in existing:
+            continue
+        people = "https://www.linkedin.com/search/results/people/?" + urlencode(
+            {"keywords": name + " technical recruiter engineering"})
+        web = "https://www.google.com/search?" + urlencode(
+            {"q": 'site:linkedin.com/in/ "' + name + '" ("technical recruiter" OR "engineering recruiter" OR "talent acquisition")'})
+        rows.append([name, people, web, "", "", "", "", "", "Not contacted", "", "", ""])
+        existing.add(name.casefold())
+    if rows:
+        ws.append_rows(rows, value_input_option="RAW")
