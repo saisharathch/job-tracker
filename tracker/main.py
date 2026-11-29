@@ -89,7 +89,7 @@ def fetch_company(c):
 def run(only="all"):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
-    jobs_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
+    legacy_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
     errors, fetched_ok, all_jobs = [], set(), []
 
     if only in ("all", "ats"):
@@ -116,10 +116,8 @@ def run(only="all"):
         errors += agg_errors
 
     current, ex = match_all(all_jobs)
-    existing = sheet.read_jobs(jobs_ws)
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
-    updates, appends, stats = sheet.plan_changes(existing, current, set(), now)  # pilot: no automatic closure until crawl completeness validated
-    sheet.apply_changes(jobs_ws, updates, appends)
+    stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now)
 
     log_ws.append_row([now, len(fetched_ok), len(errors), len(all_jobs), len(current),
                        stats["new"], stats["still_active"], stats["closed"], "; ".join(errors)[:500],
