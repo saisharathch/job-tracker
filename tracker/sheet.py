@@ -96,29 +96,75 @@ def _get_or_create(sh, title, headers, seed=None):
         return ws
 
 
+COMPANY_JOB_HEADERS = ["posted_date"] + [h for h in HEADERS if h != "posted_date"]
+
+
 def ensure_tabs(sh):
-    """Create tabs on first run; add tracking dropdown + filter to Jobs."""
     import gspread
-    created = False
     try:
-        jobs = sh.worksheet("Jobs")
+        legacy = sh.worksheet("Jobs")
+        if legacy.row_values(1) != HEADERS:
+            raise ValueError("Legacy Jobs header mismatch; migration stopped")
     except gspread.WorksheetNotFound:
-        created = True
-        jobs = _get_or_create(sh, "Jobs", HEADERS)
-    if jobs.row_values(1) != HEADERS:
-        raise ValueError("Jobs header mismatch: use a fresh spreadsheet for this pilot version; existing data was not changed")
+        legacy = None
     companies = _get_or_create(sh, "Companies", config.COMPANY_HEADERS, config.SEED_COMPANIES)
     log = _get_or_create(sh, "Run log", config.LOG_HEADERS)
-    if created:
-        col = HEADERS.index("tracking_status")
+    return legacy, companies, log
+
+
+def company_tab(sh, name):
+    import re
+    import gspread
+    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log"}:
+        raise ValueError(f"Invalid or reserved company tab name: {name!r}")
+    try:
+        ws = sh.worksheet(name)
+    except gspread.WorksheetNotFound:
+        ws = _get_or_create(sh, name, COMPANY_JOB_HEADERS)
+        col = COMPANY_JOB_HEADERS.index("tracking_status")
         sh.batch_update({"requests": [{"setDataValidation": {
-            "range": {"sheetId": jobs.id, "startRowIndex": 1, "endRowIndex": jobs.row_count,
+            "range": {"sheetId": ws.id, "startRowIndex": 1,
                       "startColumnIndex": col, "endColumnIndex": col + 1},
             "rule": {"condition": {"type": "ONE_OF_LIST",
                                    "values": [{"userEnteredValue": v} for v in config.TRACKING_STATUSES]},
                      "showCustomUi": True, "strict": False}}}]})
-        jobs.set_basic_filter()
-    return jobs, companies, log
+        ws.set_basic_filter()
+    if ws.row_values(1) != COMPANY_JOB_HEADERS:
+        raise ValueError(f"Header mismatch in {name}; no rows overwritten")
+    return ws
+
+
+def update_company_tabs(sh, legacy, companies, current, now):
+    old_rows = read_jobs(legacy) if legacy is not None else []
+    names = {}
+    for name in [c["company"] for c in companies] + [row["company"] for _, row in old_rows if row.get("job_key")]:
+        if name.casefold() in names and names[name.casefold()] != name:
+            raise ValueError("Company names must have consistent capitalization")
+        names[name.casefold()] = name
+    stats = {"new": 0, "still_active": 0, "closed": 0}
+    for name in names.values():
+        ws = company_tab(sh, name)
+        def read_company_rows():
+            return [(i, dict(zip(COMPANY_JOB_HEADERS, list(v) + [""] * len(COMPANY_JOB_HEADERS))))
+                    for i, v in enumerate(ws.get_all_values()[1:], start=2)]
+        existing = read_company_rows()
+        keys = {row.get("job_key") for _, row in existing}
+        seeds = []
+        for _, row in old_rows:
+            if row["company"].casefold() == name.casefold() and row.get("job_key") and row["job_key"] not in keys:
+                seeds.append(row)
+                keys.add(row["job_key"])
+        if seeds:
+            apply_changes(ws, [], seeds, COMPANY_JOB_HEADERS)
+            existing = read_company_rows()
+        matches = {k: v for k, v in current.items() if v["company"].casefold() == name.casefold()}
+        updates, appends, counts = plan_changes(existing, matches, set(), now)
+        apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS)
+        if existing or appends:
+            ws.sort((1, "des"), range=f"A2:V{max(2, len(existing) + len(appends) + 1)}")
+        for key in stats:
+            stats[key] += counts[key]
+    return stats
 
 
 def read_companies(ws):
@@ -139,12 +185,13 @@ def read_jobs(ws):
     return [(i, row_to_dict(v)) for i, v in enumerate(vals, start=2)]
 
 
-def apply_changes(ws, updates, appends):
+def apply_changes(ws, updates, appends, headers=HEADERS):
+    scraper_cols = [h for h in headers if h in SCRAPER_COLS]
     from gspread.utils import rowcol_to_a1
-    last = rowcol_to_a1(1, len(SCRAPER_COLS))[:-1]          # column letter of last scraper col
-    data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, SCRAPER_COLS)]}
+    last = rowcol_to_a1(1, len(scraper_cols))[:-1]          # column letter of last scraper col
+    data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, scraper_cols)]}
             for n, row in updates]
     for i in range(0, len(data), 500):
         ws.batch_update(data[i:i + 500], value_input_option="RAW")
     if appends:
-        ws.append_rows([dict_to_list(r, HEADERS) for r in appends], value_input_option="RAW")
+        ws.append_rows([dict_to_list(r, headers) for r in appends], value_input_option="RAW")
