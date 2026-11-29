@@ -22,3 +22,10 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
+      - name: Update company recruiter tabs
+        if: ${{ !cancelled() }}
+        run: python -m tracker.recruiters
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          BRAVE_SEARCH_API_KEY: ${{ secrets.BRAVE_SEARCH_API_KEY }}
