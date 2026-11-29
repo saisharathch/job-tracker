@@ -1,9 +1,22 @@
 """Candidate company catalog. Entries require live verification before enabling."""
 GROUPS = {
-    "greenhouse": """Airbnb:airbnb;Databricks:databricks;Discord:discord;Figma:figma;Cloudflare:cloudflare;Datadog:datadog;Robinhood:robinhood;Coinbase:coinbase;Reddit:reddit;Pinterest:pinterest;Dropbox:dropbox;Twilio:twilio;Okta:okta;MongoDB:mongodb;Elastic:elastic;GitLab:gitlab;HashiCorp:hashicorp;Confluent:confluent;Snowflake:snowflake;Nutanix:nutanix;Box:box;Asana:asana;DoorDash:doordash;Instacart:instacart;Lyft:lyft;Chime:chime;Affirm:affirm;Brex:brex;Plaid:plaid;Gusto:gusto;SoFi:sofi;Oscar Health:oscar;Duolingo:duolingo;Coursera:coursera;Udemy:udemy;Wayfair:wayfair;Etsy:etsy;Yelp:yelp;Vimeo:vimeo;Squarespace:squarespace;HackerRank:hackerrank;Scale AI:scaleai;Anduril:andurilindustries;Samsara:samsara;Sentry:sentry;Cockroach Labs:cockroachlabs;Pure Storage:purestorage;Amplitude:amplitude;Braze:braze;Rubrik:rubrik;Fivetran:fivetran;Marqeta:marqeta;Toast:toast;Block:block;Coupang:coupang;Gong:gong;Clari:clari;Rippling:rippling;Twitch:twitch;Cruise:cruise""",
-    "ashby": """OpenAI:openai;Anthropic:anthropic;Perplexity:perplexity;Notion:notion;Linear:linear;Vercel:vercel;Supabase:supabase;Retool:retool;Cursor:cursor;Replit:replit;Mercury:mercury;Deel:deel;Clay:clay;Cohere:cohere;Runway:runway;ElevenLabs:elevenlabs;Hugging Face:huggingface;Together AI:togetherai;Anyscale:anyscale;Modal:modal;Neon:neon;Pinecone:pinecone;Weaviate:weaviate;Chroma:chroma;Sourcegraph:sourcegraph;LangChain:langchain;LlamaIndex:llamaindex;Abridge:abridge;Harvey:harvey;Sierra:sierra;Glean:glean;Airtable:airtable;Ashby:ashby;Attio:attio;Cal.com:cal.com;PostHog:posthog;Flock Safety:flocksafety;Applied Intuition:appliedintuition;Devin: cognition""",
-    "lever": """Spotify:spotify;Netflix:netflix;Shield AI:shieldai;Zoox:zoox;Nuro:nuro;Aurora:aurora;NVIDIA:nvidia;Roblox:roblox;Zipline:zipline;WeRide:weride"""
+    "greenhouse": """DoorDash:doordash;Instacart:instacart;Chime:chime;Affirm:affirm;Brex:brex;Plaid:plaid;Gusto:gusto;SoFi:sofi;Oscar Health:oscar;Etsy:etsy;Coupang:coupang;Toast:toast;Marqeta:marqeta;Braze:braze;Amplitude:amplitude;Box:box;Asana:asana;Okta:okta;MongoDB:mongodb;Elastic:elastic;Datadog:datadog;Cloudflare:cloudflare;Confluent:confluent;Nutanix:nutanix;Rubrik:rubrik;Fivetran:fivetran;Samsara:samsara;Squarespace:squarespace;Yelp:yelp;Duolingo:duolingo;Coursera:coursera;Udemy:udemy;Shipt:shipt;Gopuff:gopuff;ThredUp:thredup;Poshmark:poshmark;StockX:stockx;Faire:faire;Flexport:flexport;ShipBob:shipbob;Redfin:redfin;Opendoor:opendoor;Carvana:carvana;The RealReal:therealreal;Warby Parker:warbyparker;Peloton:peloton;Oura:oura;WHOOP:whoop;Hims & Hers:himsandhers;GoodRx:goodrx;Ro:ro;Headspace:headspace;Spring Health:springhealth;One Medical:onemedical;Upstart:upstart;LendingClub:lendingclub;Upgrade:upgrade;Wealthfront:wealthfront;Betterment:betterment;Rocket Money:rocketmoney;Achieve:achieve;NerdWallet:nerdwallet;Klaviyo:klaviyo;BigCommerce:bigcommerce;Contentful:contentful;Algolia:algolia;Yotpo:yotpo;Recharge:recharge;Attentive:attentive;Shippo:shippo;Loop Returns:loopreturns;Rokt:rokt;NexHealth:nexhealth;Procore:procore;ServiceTitan:servicetitan;Smartsheet:smartsheet;Docusign:docusign;Relativity:relativity;HealthVerity:healthverity""",
+    "ashby": """Mercury:mercury;Deel:deel;Airtable:airtable;Notion:notion;Retool:retool;Glean:glean;Attio:attio;PostHog:posthog;Abridge:abridge;Vercel:vercel;Supabase:supabase;Ashby:ashby;Linear:linear;Clay:clay;Flock Safety:flocksafety""",
+    "lever": """Zipline:zipline;Nuro:nuro"""
 }
+# Confirmed public employer pages, not necessarily working extraction endpoints.
+OFFICIAL = [
+    ("Walmart", "https://careers.walmart.com/us/en/home/careers-areas/technology/software-engineering-and-architecture"),
+    ("Target", "https://corporate.target.com/careers/career-areas/corporate/target-tech"),
+    ("Costco", "https://careers.costco.com/jobs"),
+    ("Home Depot", "https://careers.homedepot.com/career-areas/technology/"),
+    ("Lowe's", "https://talent.lowes.com/us/en/software-engineering-jobs/"),
+    ("Wayfair", "https://www.wayfair.com/careers/jobs/?teamIds=1"),
+    ("Nordstrom", "https://careers.nordstrom.com/"),
+]
+# Employer names only: official URLs must be verified before onboarding.
+RESEARCH = """Best Buy;Sam's Club;IKEA;Kroger;Albertsons;Publix;H-E-B;Aldi;Whole Foods Market;Trader Joe's;Macy's;Gap;Kohl's;Nike;Adidas;Lululemon;TJX;Ross Stores;Burlington;Dollar General;Dollar Tree;Dick's Sporting Goods;Academy Sports + Outdoors;REI;Petco;PetSmart;Ulta Beauty;Sephora;Williams-Sonoma;RH;Tractor Supply;AutoZone;O'Reilly Auto Parts;Advance Auto Parts;CarMax;Ford;General Motors;Rivian;Polaris;Harley-Davidson;eBay;Shopify;QVC;HSN;Staples;Office Depot;Walgreens;CVS Health;McKesson;Cardinal Health;Cencora;Epic;GE HealthCare;Medtronic;Abbott;Dexcom;ResMed;Stryker;Boston Scientific;Baxter;UnitedHealth Group;Elevance Health;Cigna;Humana;PayPal;Fiserv;FIS;Global Payments;Visa;Mastercard;American Express;Discover;Capital One;Synchrony;Ally;Fidelity Investments;Charles Schwab;Intuit;Workday;ServiceNow;Salesforce;Atlassian;HubSpot;Zendesk;UKG;ADP;Paychex;Paycom;Paylocity;Guidewire;Tyler Technologies;SAS;Esri;Trimble;Autodesk;Bentley Systems;PTC;Ansys;Blue Yonder;Manhattan Associates;Epicor;Infor;SPS Commerce;Expedia Group;Booking.com;Marriott;Hilton;Hyatt;IHG;Southwest Airlines;Delta Air Lines;United Airlines;American Airlines;FedEx;UPS;DHL;Ryder;XPO;GXO Logistics;C.H. Robinson;J.B. Hunt;U-Haul;Enterprise Mobility;Hertz;Avis Budget Group;Garmin;H&R Block;Hallmark;Cerner;T-Mobile;Comcast;Charter Communications;Verizon;AT&T;Sonos;Bose;Cricut;Logitech;GoPro;Fitbit"""
+EXCLUDED = {"amazon","apple","google","alphabet","meta","facebook","netflix","microsoft","nvidia","twitch","whole foods market","one medical","fitbit","cerner"}
 BASE = {"greenhouse":"https://job-boards.greenhouse.io/", "ashby":"https://jobs.ashbyhq.com/", "lever":"https://jobs.lever.co/"}
 def rows():
     result=[]
@@ -11,7 +24,13 @@ def rows():
         for pair in group.split(";"):
             name, token = map(str.strip, pair.split(":",1))
             result.append([name, BASE[ats]+token, ats, token, "FALSE", "Candidate URL; verify employer and board before enabling"])
-    return result
+    for name, url in OFFICIAL:
+        result.append([name, url, "", "", "FALSE", "Official careers page verified; extraction adapter pending"])
+    known = {r[0].casefold() for r in result}
+    for name in RESEARCH.split(";"):
+        if name.casefold() not in known and name.casefold() not in EXCLUDED:
+            result.append([name, "", "", "", "FALSE", "Research needed: official careers URL and ATS"])
+    return [r for r in result if r[0].casefold() not in EXCLUDED]
 
 def publish(sh):
     from . import sheet
@@ -21,7 +40,19 @@ def publish(sh):
     if old[0]!=headers:
         raise ValueError("Company catalog header mismatch")
     existing={r[0].casefold() for r in old[1:] if r}
-    new=[r for r in rows() if r[0].casefold() not in existing]
+    target = {r[0].casefold(): r for r in rows()}
+    changes = []
+    for i, r in enumerate(old[1:], 2):
+        if not r or len(r)<6 or r[4].upper() == "TRUE":
+            continue
+        key = r[0].casefold()
+        if key not in target:
+            changes.append({"range": f"F{i}", "values": [["Out of current product/retail focus; retained for history"]]})
+        elif target[key][5].startswith("Official careers page") and r[1] != target[key][1]:
+            changes.append({"range": f"B{i}:F{i}", "values": [target[key][1:]]})
+    if changes:
+        ws.batch_update(changes, value_input_option="RAW")
+    new=[r for r in target.values() if r[0].casefold() not in existing]
     if new:
         ws.append_rows(new,value_input_option="RAW")
 
@@ -32,10 +63,11 @@ def validate_candidates(sh, limit=10):
     records = ws.get_all_values()[1:]
     checks = 0
     updates = []
+    preferred = {r[0].casefold() for r in rows()}
     for i, row in enumerate(records, 2):
         if checks >= limit:
             break
-        if len(row) < 6 or not row[5].startswith("Candidate URL;"):
+        if len(row) < 6 or row[0].casefold() not in preferred or not row[5].startswith("Candidate URL;"):
             continue
         name, url, ats, token = row[:4]
         if not token or ats not in BASE:
