@@ -1,0 +1,87 @@
+"""Public professional profile discovery through opt-in Brave Search API."""
+import os
+import re
+import html
+from urllib.parse import urlparse
+from datetime import datetime, timezone
+import requests
+
+HEADERS = ["recruiter_name", "linkedin_url", "designation", "verification_status", "last_found_utc"]
+
+def canonical(url):
+    p = urlparse(url or "")
+    if p.scheme != "https" or not (p.hostname == "linkedin.com" or (p.hostname or "").endswith(".linkedin.com")):
+        return ""
+    m = re.fullmatch(r"/in/([A-Za-z0-9_%.-]+)/?", p.path)
+    return "https://www.linkedin.com/in/" + m[1] if m else ""
+
+def parse_results(company, results):
+    seen = set()
+    out = []
+    for item in results:
+        url = canonical(item.get("url"))
+        title = html.unescape(re.sub(r"<[^>]*>", "", item.get("title") or ""))
+        desc = html.unescape(re.sub(r"<[^>]*>", "", item.get("description") or ""))
+        parts = re.split(r"\s+[-–—|]\s+", title)
+        name = parts[0].strip()
+        evidence = " ".join(parts[1:]) + " " + desc
+        role = re.search(r"\b(?:senior\s+|lead\s+|staff\s+)?(?:technical recruiter|engineering recruiter|technical talent acquisition|engineering talent acquisition|talent acquisition partner|technical recruiting)\b", evidence, re.I)
+        if not url or url.casefold() in seen or not role or not re.search(r"(?<!\w)" + re.escape(company) + r"(?!\w)", evidence, re.I):
+            continue
+        if not re.fullmatch(r"[\w .’'-]{3,100}", name) or len(name.split()) < 2:
+            continue
+        seen.add(url.casefold())
+        out.append([name, url, role.group(0), "Public search candidate; current employer and vacancy not verified", datetime.now(timezone.utc).strftime("%Y-%m-%d")])
+    return out[:5]
+
+def discover(company, key):
+    response = requests.get("https://api.search.brave.com/res/v1/web/search",
+        headers={"Accept": "application/json", "X-Subscription-Token": key},
+        params={"q": 'site:linkedin.com/in/ "' + company + '" ("technical recruiter" OR "engineering recruiter" OR "technical talent acquisition")',
+                "country": "US", "search_lang": "en", "count": 20}, timeout=25)
+    response.raise_for_status()
+    return parse_results(company, response.json().get("web", {}).get("results", []))
+
+def run():
+    import gspread
+    from . import sheet
+    sh = sheet.connect()
+    companies = sheet.read_companies(sh.worksheet("Companies"))
+    key = os.getenv("BRAVE_SEARCH_API_KEY", "")
+    errors = 0
+    for company in dict.fromkeys(c["company"] for c in companies if c["enabled"] and c["company"]):
+        title = company + " - Recruiters"
+        try:
+            try:
+                ws = sh.worksheet(title)
+            except gspread.WorksheetNotFound:
+                ws = sh.add_worksheet(title=title, rows=100, cols=len(HEADERS))
+                ws.update([HEADERS], "A1", value_input_option="RAW")
+                ws.freeze(rows=1)
+            if ws.row_values(1) != HEADERS:
+                raise ValueError("Unexpected recruiter headers")
+            if not key:
+                continue
+            rows = ws.get_all_values()[1:]
+            existing = {canonical(row[1]).casefold(): i for i,row in enumerate(rows, 2) if len(row)>1 and canonical(row[1])}
+            found = discover(company, key)
+            new = []
+            for row in found:
+                idx = existing.get(row[1].casefold())
+                if idx:
+                    ws.update([[row[4]]], f"E{idx}", value_input_option="RAW")
+                else:
+                    new.append(row)
+            if new:
+                ws.append_rows(new, value_input_option="RAW")
+            print(f"{company}: {len(found)} candidates, {len(new)} new")
+        except Exception as exc:
+            errors += 1
+            print(f"{company}: recruiter discovery failed ({type(exc).__name__})")
+    if not key:
+        print("Recruiter tabs prepared; BRAVE_SEARCH_API_KEY missing, search skipped.")
+    if errors:
+        raise RuntimeError(f"{errors} recruiter company updates failed")
+
+if __name__ == "__main__":
+    run()
