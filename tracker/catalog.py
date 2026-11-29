@@ -24,3 +24,38 @@ def publish(sh):
     new=[r for r in rows() if r[0].casefold() not in existing]
     if new:
         ws.append_rows(new,value_input_option="RAW")
+
+def validate_candidates(sh, limit=10):
+    """Probe candidate board endpoints, never enable a guessed employer automatically."""
+    from .adapters import _get_json
+    ws = sh.worksheet("Company catalog")
+    records = ws.get_all_values()[1:]
+    checks = 0
+    updates = []
+    for i, row in enumerate(records, 2):
+        if checks >= limit:
+            break
+        if len(row) < 6 or not row[5].startswith("Candidate URL;"):
+            continue
+        name, url, ats, token = row[:4]
+        if not token or ats not in BASE:
+            continue
+        checks += 1
+        try:
+            if ats == "greenhouse":
+                data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs")
+                count = len(data["jobs"])
+            elif ats == "ashby":
+                data = _get_json(f"https://api.ashbyhq.com/posting-api/job-board/{token}")
+                count = len(data["jobs"])
+            else:
+                data = _get_json(f"https://api.lever.co/v0/postings/{token}", mode="json")
+                if not isinstance(data, list):
+                    raise ValueError("Unexpected board response")
+                count = len(data)
+            result = f"Board reachable ({count} listings); employer identity needs confirmation"
+        except Exception as exc:
+            result = f"Board check failed ({type(exc).__name__}); review or reset to Candidate URL; retry"
+        updates.append({"range": f"F{i}", "values": [[result]]})
+    if updates:
+        ws.batch_update(updates, value_input_option="RAW")
