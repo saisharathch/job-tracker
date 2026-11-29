@@ -96,7 +96,9 @@ def _get_or_create(sh, title, headers, seed=None):
         return ws
 
 
-COMPANY_JOB_HEADERS = ["posted_date"] + [h for h in HEADERS if h != "posted_date"]
+OLD_COMPANY_HEADERS = ["posted_date"] + [h for h in HEADERS if h != "posted_date"]
+EXTRA_HEADERS = ["experience_required", "resume_skill_match_pct", "missing_resume_skills"]
+COMPANY_JOB_HEADERS = OLD_COMPANY_HEADERS[:20] + EXTRA_HEADERS + OLD_COMPANY_HEADERS[20:]
 
 
 def ensure_tabs(sh):
@@ -115,7 +117,7 @@ def ensure_tabs(sh):
 def company_tab(sh, name):
     import re
     import gspread
-    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log"}:
+    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog"}:
         raise ValueError(f"Invalid or reserved company tab name: {name!r}")
     try:
         ws = sh.worksheet(name)
@@ -129,12 +131,14 @@ def company_tab(sh, name):
                                    "values": [{"userEnteredValue": v} for v in config.TRACKING_STATUSES]},
                      "showCustomUi": True, "strict": False}}}]})
         ws.set_basic_filter()
+    if ws.row_values(1) == OLD_COMPANY_HEADERS:
+        ws.insert_cols([ [h] for h in EXTRA_HEADERS ], col=21, value_input_option="RAW")
     if ws.row_values(1) != COMPANY_JOB_HEADERS:
         raise ValueError(f"Header mismatch in {name}; no rows overwritten")
     return ws
 
 
-def update_company_tabs(sh, legacy, companies, current, now):
+def update_company_tabs(sh, legacy, companies, current, now, complete=None, observed=None):
     old_rows = read_jobs(legacy) if legacy is not None else []
     names = {}
     for name in [c["company"] for c in companies] + [row["company"] for _, row in old_rows if row.get("job_key")]:
@@ -142,6 +146,7 @@ def update_company_tabs(sh, legacy, companies, current, now):
             raise ValueError("Company names must have consistent capitalization")
         names[name.casefold()] = name
     stats = {"new": 0, "still_active": 0, "closed": 0}
+    summary, recent = [], []
     for name in names.values():
         ws = company_tab(sh, name)
         def read_company_rows():
@@ -158,12 +163,32 @@ def update_company_tabs(sh, legacy, companies, current, now):
             apply_changes(ws, [], seeds, COMPANY_JOB_HEADERS)
             existing = read_company_rows()
         matches = {k: v for k, v in current.items() if v["company"].casefold() == name.casefold()}
-        updates, appends, counts = plan_changes(existing, matches, set(), now)
+        safe = {name} if name in (complete or set()) else set()
+        # A posting still on the board but no longer matching is not expired.
+        candidates = [(n, row) for n, row in existing if row.get("job_key") in matches or row.get("job_key") not in (observed or set())]
+        updates, appends, counts = plan_changes(candidates, matches, safe, now)
         apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS)
         if existing or appends:
-            ws.sort((1, "des"), range=f"A2:V{max(2, len(existing) + len(appends) + 1)}")
+            ws.sort((1, "des"), range=f"A2:Y{max(2, len(existing) + len(appends) + 1)}")
+        rows = {row["job_key"]: row for _, row in existing if row.get("job_key")}
+        for _, row in updates:
+            rows[row["job_key"]] = {**rows.get(row["job_key"], {}), **row}
+        for row in appends:
+            rows[row["job_key"]] = row
+        active = [v for v in rows.values() if v.get("status") == "Active"]
+        summary.append([name, len(rows), len(active), counts["new"], sum(v.get("tracking_status") == "Applied" for v in rows.values()), sum(v.get("status") == "Closed" for v in rows.values())])
+        for row in active:
+            try:
+                age = (datetime.strptime(now[:10], "%Y-%m-%d") - datetime.strptime(row.get("posted_date", "")[:10], "%Y-%m-%d")).days
+            except ValueError:
+                continue
+            if 0 <= age <= 7:
+                recent.append([row.get(k, "") for k in ("posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status")])
+        format_company(sh, ws)
         for key in stats:
             stats[key] += counts[key]
+    refresh_view(sh, "Dashboard", ["company","total","active","new_this_run","applied","closed"], summary)
+    refresh_view(sh, "Recent jobs", ["posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status"], sorted(recent, reverse=True))
     return stats
 
 
@@ -186,7 +211,7 @@ def read_jobs(ws):
 
 
 def apply_changes(ws, updates, appends, headers=HEADERS):
-    scraper_cols = [h for h in headers if h in SCRAPER_COLS]
+    scraper_cols = [h for h in headers if h in SCRAPER_COLS or h in EXTRA_HEADERS]
     from gspread.utils import rowcol_to_a1
     last = rowcol_to_a1(1, len(scraper_cols))[:-1]          # column letter of last scraper col
     data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, scraper_cols)]}
@@ -195,3 +220,30 @@ def apply_changes(ws, updates, appends, headers=HEADERS):
         ws.batch_update(data[i:i + 500], value_input_option="RAW")
     if appends:
         ws.append_rows([dict_to_list(r, headers) for r in appends], value_input_option="RAW")
+
+def refresh_view(sh, name, headers, rows):
+    ws = _get_or_create(sh, name, headers)
+    if ws.row_values(1) != headers:
+        raise ValueError(f"Unexpected header in {name}")
+    ws.clear()
+    if len(rows) + 1 > ws.row_count:
+        ws.resize(rows=len(rows) + 100)
+    ws.update([headers] + rows, "A1", value_input_option="RAW")
+
+
+def format_company(sh, ws):
+    # Install rules once; ISO source dates are stored as text.
+    if getattr(ws, "_properties", {}).get("gridProperties", {}).get("frozenRowCount", 0) != 1:
+        ws.freeze(rows=1)
+    # Conditional formatting is installed only when absent.
+    meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
+    existing = next((x.get("conditionalFormats", []) for x in meta.get("sheets", []) if x["properties"]["sheetId"] == ws.id), [])
+    if existing:
+        return
+    requests = []
+    for formula, color in [
+        ('=IFERROR(AND($A2<>"",DATEVALUE($A2)=TODAY()),FALSE)', {"red": .80,"green": .95,"blue": .83}),
+        ('=IFERROR(AND($A2<>"",DATEVALUE($A2)<TODAY(),DATEVALUE($A2)>=TODAY()-7),FALSE)', {"red": 1,"green": .95,"blue": .75}),
+    ]:
+        requests.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": ws.id,"startRowIndex": 1,"startColumnIndex": 0,"endColumnIndex": len(COMPANY_JOB_HEADERS)}], "booleanRule": {"condition": {"type": "CUSTOM_FORMULA","values": [{"userEnteredValue": formula}]}, "format": {"backgroundColor": color}}}}})
+    sh.batch_update({"requests": requests})
