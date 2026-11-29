@@ -93,6 +93,8 @@ def run(only="all"):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
     legacy_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
+    from .catalog import publish
+    publish(sh)
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
 
@@ -106,7 +108,7 @@ def run(only="all"):
                     fetched = fut.result()
                     all_jobs += fetched
                     fetched_ok.add(c["company"])
-                    if fetched and c['ats_type'] in ADAPTERS and all(j.description.strip() for j in fetched):
+                    if fetched and c['ats_type'] in ('greenhouse', 'ashby', 'lever') and all(j.description.strip() for j in fetched):
                         complete.add(c['company'])
                 except Exception as e:
                     errors.append(f"{c['company']}: {e}")
