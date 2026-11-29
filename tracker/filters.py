@@ -69,6 +69,11 @@ _NEG += [
     r"\b(?:visa|immigration|employment)\s+sponsorship\s+(?:will|can)\s+not\s+be\s+(?:provided|offered|supported)\b",
     r"\b(?:visa|immigration)\s+sponsorship\s+(?:is\s+)?unavailable\b",
 ]
+_NEG += [
+    r"\b(?:visa|immigration|work permit|employment visa)\s+sponsorship\b[^.;\n]{0,45}\b(?:unavailable|not\s+being\s+offered)\b",
+    r"\b(?:cannot|will not|do not|does not|unable to)\s+(?:provide|offer|support|transfer)\s+(?:[a-z-]+\s+){0,4}(?:visa|immigration|h-?1b|work permit)\b",
+    r"\b(?:must|required to)\s+(?:be\s+)?(?:currently\s+)?(?:authorized|authorised|eligible)\s+to\s+work\b[^.;\n]{0,100}\bwithout\b[^.;\n]{0,35}\bsponsor",
+]
 NEG_SPONSOR = re.compile("|".join(_NEG), re.I)
 # "sponsor" alone is ambiguous (event sponsorship); require a work-authorisation context in the sentence
 CONTEXT = re.compile(r"visa|immigration|h-?1b|work authori[sz]ation|employment|authori[sz]ed|"
