@@ -117,7 +117,7 @@ def ensure_tabs(sh):
 def company_tab(sh, name):
     import re
     import gspread
-    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters", "today’s actions", "today's actions", "outreach", "sponsorship history", "recruiter log"}:
+    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters", "today’s actions", "today's actions", "outreach", "sponsorship history", "recruiter log", "applied jobs", "follow ups"}:
         raise ValueError(f"Invalid or reserved company tab name: {name!r}")
     try:
         ws = sh.worksheet(name)
@@ -146,7 +146,7 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
             raise ValueError("Company names must have consistent capitalization")
         names[name.casefold()] = name
     stats = {"new": 0, "still_active": 0, "closed": 0}
-    summary, recent, actions = [], [], []
+    summary, recent, actions, applied = [], [], [], []
     for name in names.values():
         ws = company_tab(sh, name)
         def read_company_rows():
@@ -177,7 +177,12 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
             rows[row["job_key"]] = row
         active = [v for v in rows.values() if v.get("status") == "Active"]
         summary.append([name, len(rows), len(active), counts["new"], sum(v.get("tracking_status") == "Applied" for v in rows.values()), sum(v.get("status") == "Closed" for v in rows.values())])
+        for row in rows.values():
+            if is_applied(row):
+                applied.append([row.get(k, "") for k in APPLIED_HEADERS])
         for row in active:
+            if not needs_application(row):
+                continue
             try:
                 age = (datetime.strptime(now[:10], "%Y-%m-%d") - datetime.strptime(row.get("posted_date", "")[:10], "%Y-%m-%d")).days
             except ValueError:
@@ -186,13 +191,15 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
                 recent.append([row.get(k, "") for k in ("posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status")])
         from .actions import rank_job
         for row in active:
-            if row.get("tracking_status") in ("New", "Interested", ""):
+            if needs_application(row):
                 actions.append(rank_job(row, now))
+        filter_unapplied(sh, ws)
         format_company(sh, ws)
         for key in stats:
             stats[key] += counts[key]
     refresh_view(sh, "Dashboard", ["company","total","active","new_this_run","applied","closed"], summary)
     refresh_view(sh, "Recent jobs", ["posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status"], sorted(recent, reverse=True))
+    refresh_view(sh, "Applied jobs", APPLIED_HEADERS, sorted(applied, key=lambda r: r[0], reverse=True))
     refresh_recruiter_queue(sh, summary)
     from .actions import refresh_actions
     refresh_actions(sh, actions, now)
@@ -276,3 +283,22 @@ def refresh_recruiter_queue(sh, summary):
         existing.add(name.casefold())
     if rows:
         ws.append_rows(rows, value_input_option="RAW")
+
+APPLIED_HEADERS = ["posted_date", "company", "title", "tracking_status", "job_url", "status", "notes", "job_key"]
+
+def is_applied(row):
+    return str(row.get("tracking_status", "")).strip().casefold() in {"applied", "interview", "offer", "rejected", "accepted", "withdrawn"}
+
+def needs_application(row):
+    return str(row.get("tracking_status", "")).strip().casefold() in {"", "new", "interested"}
+
+def filter_unapplied(sh, ws):
+    # A filter hides completed applications without deleting any data or notes.
+    index = COMPANY_JOB_HEADERS.index("tracking_status")
+    sh.batch_update({"requests": [{"setBasicFilter": {"filter": {
+        "range": {"sheetId": ws.id, "startRowIndex": 0, "startColumnIndex": 0,
+                  "endColumnIndex": len(COMPANY_JOB_HEADERS)},
+        "filterSpecs": [{"columnIndex": index, "filterCriteria": {"hiddenValues": [
+            "Applied", "Interview", "Offer", "Rejected", "Accepted", "Withdrawn", "Ignore"
+        ]}}]
+    }}}]})
