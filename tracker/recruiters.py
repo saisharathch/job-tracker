@@ -1,4 +1,4 @@
-"""Public professional profile discovery through opt-in Brave Search API."""
+"""Public professional profile discovery through opt-in Tavily Search API."""
 import os
 import re
 import html
@@ -21,7 +21,7 @@ def parse_results(company, results):
     for item in results:
         url = canonical(item.get("url"))
         title = html.unescape(re.sub(r"<[^>]*>", "", item.get("title") or ""))
-        desc = html.unescape(re.sub(r"<[^>]*>", "", item.get("description") or ""))
+        desc = html.unescape(re.sub(r"<[^>]*>", "", item.get("content") or item.get("description") or ""))
         parts = re.split(r"\s+[-–—|]\s+", title)
         name = parts[0].strip()
         evidence = " ".join(parts[1:]) + " " + desc
@@ -35,20 +35,31 @@ def parse_results(company, results):
     return out[:5]
 
 def discover(company, key):
-    response = requests.get("https://api.search.brave.com/res/v1/web/search",
-        headers={"Accept": "application/json", "X-Subscription-Token": key},
-        params={"q": 'site:linkedin.com/in/ "' + company + '" ("technical recruiter" OR "engineering recruiter" OR "technical talent acquisition")',
-                "country": "US", "search_lang": "en", "count": 20}, timeout=25)
+    response = requests.post("https://api.tavily.com/search",
+        headers={"Authorization": "Bearer " + key},
+        json={"query": company + " technical recruiter engineering talent acquisition LinkedIn profile",
+              "include_domains": ["linkedin.com"], "search_depth": "basic",
+              "max_results": 20, "include_answer": False, "include_raw_content": False,
+              "auto_parameters": False}, timeout=30)
     response.raise_for_status()
-    return parse_results(company, response.json().get("web", {}).get("results", []))
+    return parse_results(company, response.json().get("results", []))
 
 def run():
     import gspread
     from . import sheet
     sh = sheet.connect()
     companies = sheet.read_companies(sh.worksheet("Companies"))
-    key = os.getenv("BRAVE_SEARCH_API_KEY", "")
+    key = os.getenv("TAVILY_API_KEY", "")
     errors = 0
+    from datetime import timedelta
+    try:
+        log = sh.worksheet("Recruiter log")
+    except gspread.WorksheetNotFound:
+        log = sh.add_worksheet(title="Recruiter log", rows=1000, cols=3)
+        log.update([["company", "last_search_utc", "candidates"]], "A1", value_input_option="RAW")
+    last = {r[0]: r[1] for r in log.get_all_values()[1:] if len(r) >= 2}
+    today = datetime.now(timezone.utc).date()
+    budget = 0
     for company in dict.fromkeys(c["company"] for c in companies if c["enabled"] and c["company"]):
         title = company + " - Recruiters"
         try:
@@ -62,6 +73,11 @@ def run():
                 raise ValueError("Unexpected recruiter headers")
             if not key:
                 continue
+            if last.get(company) and (today - datetime.fromisoformat(last[company]).date()).days < 7:
+                continue
+            if budget >= 25:
+                continue
+            budget += 1
             rows = ws.get_all_values()[1:]
             existing = {canonical(row[1]).casefold(): i for i,row in enumerate(rows, 2) if len(row)>1 and canonical(row[1])}
             found = discover(company, key)
@@ -74,12 +90,13 @@ def run():
                     new.append(row)
             if new:
                 ws.append_rows(new, value_input_option="RAW")
+            log.append_row([company, today.isoformat(), len(found)], value_input_option="RAW")
             print(f"{company}: {len(found)} candidates, {len(new)} new")
         except Exception as exc:
             errors += 1
             print(f"{company}: recruiter discovery failed ({type(exc).__name__})")
     if not key:
-        print("Recruiter tabs prepared; BRAVE_SEARCH_API_KEY missing, search skipped.")
+        print("Recruiter tabs prepared; TAVILY_API_KEY missing, search skipped.")
     if errors:
         raise RuntimeError(f"{errors} recruiter company updates failed")
 
