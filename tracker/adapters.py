@@ -1,0 +1,131 @@
+"""ATS adapters: each returns a list of Job with the full job description text."""
+import html
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+from .matcher import find_salary
+
+_session = requests.Session()
+_session.headers["User-Agent"] = "job-tracker/1.0 (personal job search automation)"
+_session.mount("https://", HTTPAdapter(max_retries=Retry(
+    total=3, backoff_factor=1.5, status_forcelist=[429, 500, 502, 503, 504])))
+
+ATS_PATTERNS = [
+    ("greenhouse", r"greenhouse\.io/embed/job_board(?:/js)?\?for=([\w-]+)"),
+    ("greenhouse", r"boards-api\.greenhouse\.io/v1/boards/([\w-]+)"),
+    ("greenhouse", r"(?:boards|job-boards)\.greenhouse\.io/(?!embed)([\w-]+)"),
+    ("ashby",      r"jobs\.ashbyhq\.com/([\w.%-]+)"),
+    ("lever",      r"jobs\.lever\.co/([\w-]+)"),
+]
+
+
+@dataclass
+class Job:
+    ats: str
+    token: str
+    company: str
+    id: str
+    title: str
+    location: str
+    department: str
+    salary: str
+    posted: str
+    url: str
+    description: str
+    remote: bool
+
+    @property
+    def key(self) -> str:
+        return f"{self.ats}:{self.token}:{self.id}"
+
+
+def detect_ats(careers_url: str):
+    """Return (ats_type, board_token) from a careers URL, or ('', '') if unknown."""
+    for ats, pat in ATS_PATTERNS:
+        m = re.search(pat, careers_url or "")
+        if m:
+            return ats, m.group(1)
+    return "", ""
+
+
+def clean_html(raw: str) -> str:
+    text = html.unescape(raw or "")            # Greenhouse returns HTML-escaped HTML
+    text = re.sub(r"<(?:br|/p|/li|/h\d)[^>]*>", "\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    return re.sub(r"[ \t\r\f\v]+", " ", text).strip()
+
+
+def _get_json(url, **params):
+    r = _session.get(url, params=params, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def _date(value) -> str:
+    if not value:
+        return ""
+    if isinstance(value, (int, float)):        # epoch milliseconds (Lever)
+        return datetime.fromtimestamp(value / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    return str(value)[:10]
+
+
+def fetch_greenhouse(token, company):
+    data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs", content="true")
+    jobs = []
+    for j in data.get("jobs", []):
+        desc = clean_html(j.get("content"))
+        loc = (j.get("location") or {}).get("name", "")
+        dept = ", ".join(d.get("name", "") for d in j.get("departments", []) or [])
+        jobs.append(Job("greenhouse", token, company, str(j["id"]), j.get("title", ""), loc, dept,
+                        find_salary(desc), _date(j.get("first_published") or j.get("updated_at")),
+                        j.get("absolute_url", ""), desc, "remote" in loc.lower()))
+    return jobs
+
+
+def fetch_ashby(token, company):
+    data = _get_json(f"https://api.ashbyhq.com/posting-api/job-board/{token}", includeCompensation="true")
+    jobs = []
+    for j in data.get("jobs", []):
+        if j.get("isListed") is False:
+            continue
+        desc = j.get("descriptionPlain") or clean_html(j.get("descriptionHtml"))
+        comp = (j.get("compensation") or {}).get("compensationTierSummary", "") or find_salary(desc)
+        loc = j.get("location", "") or ""
+        jobs.append(Job("ashby", token, company, str(j["id"]), j.get("title", ""), loc,
+                        j.get("department", "") or "", comp, _date(j.get("publishedAt")),
+                        j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower()))
+    return jobs
+
+
+def fetch_lever(token, company):
+    data = _get_json(f"https://api.lever.co/v0/postings/{token}", mode="json")
+    jobs = []
+    for j in data:
+        parts = [j.get("descriptionPlain", "")]
+        for lst in j.get("lists", []) or []:       # requirements / responsibilities live here
+            parts.append(lst.get("text", ""))
+            parts.append(clean_html(lst.get("content")))
+        parts.append(j.get("additionalPlain", ""))
+        desc = "\n".join(p for p in parts if p)
+        cat = j.get("categories") or {}
+        loc = cat.get("location", "") or ""
+        jobs.append(Job("lever", token, company, str(j["id"]), j.get("text", ""), loc,
+                        cat.get("team", "") or "", find_salary(desc), _date(j.get("createdAt")),
+                        j.get("hostedUrl", ""), desc,
+                        j.get("workplaceType") == "remote" or "remote" in loc.lower()))
+    return jobs
+
+
+ADAPTERS = {"greenhouse": fetch_greenhouse, "ashby": fetch_ashby, "lever": fetch_lever}
+
+
+def fetch_jobs(ats, token, company):
+    if ats not in ADAPTERS:
+        raise ValueError(f"unsupported ATS '{ats}'")
+    return ADAPTERS[ats](token, company)

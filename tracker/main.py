@@ -1,0 +1,136 @@
+"""Entry point. Usage:
+    python -m tracker.main                      # everything
+    python -m tracker.main --only ats           # Companies tab: ATS boards + custom career pages
+    python -m tracker.main --only aggregators   # Indeed + Hiring.cafe via Apify
+    python -m tracker.main --preview greenhouse:stripe   # no Sheets, just print matches
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+from . import aggregators, config, custom, filters, matcher, sheet, chewy
+from .adapters import ADAPTERS, detect_ats, fetch_jobs
+from .dedupe import dedupe
+
+
+def to_row(job, match):
+    return {
+        "job_key": job.key, "company": job.company, "title": job.title,
+        "role_type": match["role_type"], "seniority": match["seniority"],
+        "tech_stack": match["tech_stack"], "match_tier": match["match_tier"],
+        "match_score": match["match_score"], "match_reason": match["match_reason"],
+        "location": job.location, "remote": "Yes" if job.remote else "",
+        "salary": job.salary, "posted_date": job.posted, "job_url": job.url,
+        "source": job.ats, "sponsorship": filters.sponsorship_status(job.description),
+    }
+
+
+def match_all(jobs):
+    """Returns ({key: row}, {"non_us": n, "no_sponsorship": n})."""
+    out, ex = {}, {"non_us": 0, "no_sponsorship": 0}
+    for j in jobs:
+        if config.US_ONLY and not filters.location_ok(j.location):
+            ex["non_us"] += 1
+            continue
+        if j.company.casefold() == "chewy":
+            if not filters.confirmed_us(j.location):
+                ex["non_us"] += 1
+                continue
+            if not chewy.title_ok(j.title):
+                continue
+        m = matcher.classify(j.title, j.description)
+        if not m:
+            continue
+        if config.EXCLUDE_NO_SPONSORSHIP and filters.no_sponsorship(j.description):
+            ex["no_sponsorship"] += 1
+            continue
+        out[j.key] = to_row(j, m)
+    return out, ex
+
+
+def preview(spec):
+    ats, token = spec.split(":", 1)
+    jobs = chewy.fetch() if ats == "chewy" else fetch_jobs(ats, token, token)
+    matched, ex = match_all(jobs)
+    print(f"{len(jobs)} fetched, {len(matched)} matched, excluded: {ex['non_us']} non-US, "
+          f"{ex['no_sponsorship']} no-sponsorship\n")
+    for r in sorted(matched.values(), key=lambda r: (r["match_tier"], -r["match_score"])):
+        print(f"T{r['match_tier']} {r['match_score']:>4}  {r['title'][:50]:<50} {r['role_type']:<10} {r['tech_stack']}")
+
+
+def fetch_company(c):
+    """One Companies-tab row -> list of Job. Fills c['ats_type']/c['board_token'] if discovered."""
+    if c["company"].casefold() == "chewy":
+        return chewy.fetch()
+    html = None
+    if not c["ats_type"] or not c["board_token"]:
+        c["ats_type"], c["board_token"] = detect_ats(c["careers_url"])
+    if not c["ats_type"]:
+        if not c["careers_url"]:
+            raise ValueError("no careers_url")
+        html = custom._fetch_text(c["careers_url"])
+        c["ats_type"], c["board_token"] = custom.detect_embedded(html)   # page just embeds an ATS?
+    if c["ats_type"] in ADAPTERS:
+        jobs = fetch_jobs(c["ats_type"], c["board_token"], c["company"])
+    else:
+        if not custom.allowed(c["careers_url"]):
+            raise ValueError("robots.txt disallows this careers page")
+        jobs = custom.fetch_custom(c["careers_url"], c["company"], html)
+        c["ats_type"], c["board_token"] = "custom", "custom"
+    if not jobs:
+        raise ValueError("0 jobs returned; skipped so nothing gets wrongly closed")
+    return jobs
+
+
+def run(only="all"):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    sh = sheet.connect()
+    jobs_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
+    errors, fetched_ok, all_jobs = [], set(), []
+
+    if only in ("all", "ats"):
+        companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"] and c["company"].casefold() == config.PILOT_COMPANY.casefold()]
+        before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            futures = {pool.submit(fetch_company, c): c for c in companies}
+            for fut, c in futures.items():
+                try:
+                    all_jobs += fut.result()
+                    fetched_ok.add(c["company"])
+                except Exception as e:
+                    errors.append(f"{c['company']}: {e}")
+        for c in companies:                      # write discovered ATS info back (main thread)
+            if (c["ats_type"], c["board_token"]) != before[c["row"]] and c["ats_type"]:
+                companies_ws.update([[c["ats_type"], c["board_token"]]], f"C{c['row']}:D{c['row']}",
+                                    value_input_option="RAW")
+
+    if only != "ats":
+        raise ValueError("Chewy pilot supports company boards only")
+    if False:
+        agg_jobs, agg_errors = aggregators.fetch_all()
+        all_jobs += agg_jobs
+        errors += agg_errors
+
+    current, ex = match_all(all_jobs)
+    existing = sheet.read_jobs(jobs_ws)
+    current = {k: v for k, v in current.items() if v["company"].casefold() == config.PILOT_COMPANY.casefold()}
+    dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
+    updates, appends, stats = sheet.plan_changes(existing, current, set(), now)  # pilot: no automatic closure until crawl completeness validated
+    sheet.apply_changes(jobs_ws, updates, appends)
+
+    log_ws.append_row([now, len(fetched_ok), len(errors), len(all_jobs), len(current),
+                       stats["new"], stats["still_active"], stats["closed"], "; ".join(errors)[:500],
+                       ex["non_us"], ex["no_sponsorship"], dups], value_input_option="RAW")
+    print(f"fetched={len(all_jobs)} matched={len(current)} excluded={ex} dups={dups} {stats} errors={len(errors)}")
+    for e in errors:
+        print("  !", e)
+    if errors or not fetched_ok:
+        raise RuntimeError("Pilot fetch failed or no enabled Chewy row; check Run log")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--preview", help="ats:token, e.g. greenhouse:stripe (no Google Sheets needed)")
+    ap.add_argument("--only", choices=["all", "ats", "aggregators"], default="ats")
+    args = ap.parse_args()
+    preview(args.preview) if args.preview else run(args.only)
