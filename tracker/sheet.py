@@ -117,7 +117,7 @@ def ensure_tabs(sh):
 def company_tab(sh, name):
     import re
     import gspread
-    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters"}:
+    if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters", "today’s actions", "today's actions", "outreach", "sponsorship history", "recruiter log"}:
         raise ValueError(f"Invalid or reserved company tab name: {name!r}")
     try:
         ws = sh.worksheet(name)
@@ -132,7 +132,7 @@ def company_tab(sh, name):
                      "showCustomUi": True, "strict": False}}}]})
         ws.set_basic_filter()
     if ws.row_values(1) == OLD_COMPANY_HEADERS:
-        ws.insert_cols([ [h] for h in EXTRA_HEADERS ], col=21, value_input_option="RAW")
+        ws.insert_cols([EXTRA_HEADERS], col=21, value_input_option="RAW")
     if ws.row_values(1) != COMPANY_JOB_HEADERS:
         raise ValueError(f"Header mismatch in {name}; no rows overwritten")
     return ws
@@ -146,7 +146,7 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
             raise ValueError("Company names must have consistent capitalization")
         names[name.casefold()] = name
     stats = {"new": 0, "still_active": 0, "closed": 0}
-    summary, recent = [], []
+    summary, recent, actions = [], [], []
     for name in names.values():
         ws = company_tab(sh, name)
         def read_company_rows():
@@ -184,12 +184,18 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
                 continue
             if 0 <= age <= 7:
                 recent.append([row.get(k, "") for k in ("posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status")])
+        from .actions import rank_job
+        for row in active:
+            if row.get("tracking_status") in ("New", "Interested", ""):
+                actions.append(rank_job(row, now))
         format_company(sh, ws)
         for key in stats:
             stats[key] += counts[key]
     refresh_view(sh, "Dashboard", ["company","total","active","new_this_run","applied","closed"], summary)
     refresh_view(sh, "Recent jobs", ["posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status"], sorted(recent, reverse=True))
     refresh_recruiter_queue(sh, summary)
+    from .actions import refresh_actions
+    refresh_actions(sh, actions, now)
     return stats
 
 
