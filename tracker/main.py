@@ -93,8 +93,9 @@ def run(only="all"):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
     legacy_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
-    from .catalog import publish
+    from .catalog import publish, validate_candidates
     publish(sh)
+    validate_candidates(sh)
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
 
