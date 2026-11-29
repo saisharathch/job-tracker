@@ -5,6 +5,7 @@
     python -m tracker.main --preview greenhouse:stripe   # no Sheets, just print matches
 """
 import argparse
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -32,12 +33,15 @@ def match_all(jobs):
         if config.US_ONLY and not filters.location_ok(j.location):
             ex["non_us"] += 1
             continue
-        if j.company.casefold() == "chewy":
-            if not filters.confirmed_us(j.location):
-                ex["non_us"] += 1
-                continue
-            if not chewy.title_ok(j.title):
-                continue
+        if config.US_ONLY and not filters.confirmed_us(j.location):
+            ex["non_us"] += 1
+            continue
+        if chewy.EXCLUDE.search(j.title):
+            continue
+        if not (chewy.title_ok(j.title) or re.search(r"\b(?:software developer|(?:front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api)\s+(?:engineer|developer)|sde|swe)\b", j.title, re.I)):
+            continue
+        if not j.description.strip():
+            continue
         m = matcher.classify(j.title, j.description)
         if not m:
             continue
@@ -89,7 +93,7 @@ def run(only="all"):
     errors, fetched_ok, all_jobs = [], set(), []
 
     if only in ("all", "ats"):
-        companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"] and c["company"].casefold() == config.PILOT_COMPANY.casefold()]
+        companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"]]
         before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = {pool.submit(fetch_company, c): c for c in companies}
@@ -113,7 +117,6 @@ def run(only="all"):
 
     current, ex = match_all(all_jobs)
     existing = sheet.read_jobs(jobs_ws)
-    current = {k: v for k, v in current.items() if v["company"].casefold() == config.PILOT_COMPANY.casefold()}
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
     updates, appends, stats = sheet.plan_changes(existing, current, set(), now)  # pilot: no automatic closure until crawl completeness validated
     sheet.apply_changes(jobs_ws, updates, appends)
@@ -125,7 +128,7 @@ def run(only="all"):
     for e in errors:
         print("  !", e)
     if errors or not fetched_ok:
-        raise RuntimeError("Pilot fetch failed or no enabled Chewy row; check Run log")
+        raise RuntimeError("Company fetch failed or no enabled company row; check Run log")
 
 
 if __name__ == "__main__":
