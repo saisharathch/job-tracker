@@ -98,14 +98,25 @@ def run(only="all"):
     validate_candidates(sh)
     from .onboard import onboard
     validated = onboard(companies_ws, fetch_jobs, sheet.read_companies(companies_ws))
-    from .workday import onboard as onboard_workday
-    workday_validated = onboard_workday(companies_ws, sheet.read_companies(companies_ws))
+    # Step 2.1: pause onboarding other Workday employers while validating Walmart.
+    workday_validated = {}
     validated.update(workday_validated)
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
+    checkpoint = None
+    walmart_stats = None
 
     if only in ("all", "ats"):
         companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"]]
+        from . import walmart_incremental
+        walmart = next((c for c in companies if c["company"].casefold()=="walmart" and c["ats_type"]=="workday"), None)
+        if walmart:
+            ws, state, old_count = walmart_incremental.load(sh)
+            fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state)
+            validated[walmart["company"]] = fetched
+            workday_validated[walmart["company"]] = fetched
+            checkpoint = (ws, state, old_count)
+            print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
         before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated}
@@ -136,9 +147,15 @@ def run(only="all"):
         errors += agg_errors
 
     current, ex = match_all(all_jobs)
+    if walmart_stats is not None:
+        subset = [j for j in all_jobs if j.company.casefold()=="walmart"]
+        wm, excluded = match_all(subset)
+        print("Walmart final filters:", excluded, "details evaluated:", len(subset), "matched:", len(wm), "other excluded:", len(subset)-len(wm)-sum(excluded.values()), flush=True)
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
     stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs})
 
+    if checkpoint is not None:
+        walmart_incremental.save(*checkpoint)
     log_ws.append_row([now, len(fetched_ok), len(errors), len(all_jobs), len(current),
                        stats["new"], stats["still_active"], stats["closed"], "; ".join(errors)[:500],
                        ex["non_us"], ex["no_sponsorship"], dups], value_input_option="RAW")
