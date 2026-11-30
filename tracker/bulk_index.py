@@ -16,7 +16,7 @@ COMPANIES=[
  ("Wayfair","https://www.wayfair.com/careers/jobs",["www.wayfair.com"],"wayfair"),
  ("eBay","https://jobs.ebayinc.com/us/en/c/engineering-jobs",["jobs.ebayinc.com"],"phenom"),
  ("Etsy","https://careers.etsy.com/jobs/search/engineering",["careers.etsy.com"],"etsy"),
- ("CVS Health","https://cvshealth.wd1.myworkdayjobs.com/en-US/CVS_Health_Careers",["cvshealth.wd1.myworkdayjobs.com"],"workday"),
+ ("CVS Health","https://cvshealth.wd1.myworkdayjobs.com/en-US/CVS_Health_Careers",["cvshealth.wd1.myworkdayjobs.com","jobs.cvshealth.com"],"workday"),
  ("PayPal","https://paypal.wd1.myworkdayjobs.com/en-US/jobs",["paypal.wd1.myworkdayjobs.com"],"workday"),
 ]
 CACHE=["company","id","last_discovered","evidence_json"]
@@ -43,6 +43,17 @@ def identity(spec,url):
         jid=q.get("jobid",[""])[0]
         if not re.fullmatch(r"\d+",jid): return "",""
         return jid,"https://"+p.netloc+path+"?"+urlencode({"PageType":"JobDetails","jobid":jid,"partnerid":"25632","siteid":"5649"})
+    if p.netloc=="jobs.cvshealth.com":
+        m=re.fullmatch(r"/us/en/job/(R\d+)(?:/[^/]+)?",path,re.I)
+        return (m[1].upper(),"https://"+p.netloc+path) if m else ("","")
+    if kind=="phenom":
+        m=re.fullmatch(r"/us/en/job/([^/]+)(?:/[^/]+)?",path,re.I)
+        if not m: return "",""
+        j=m[1].upper()
+        lowe=re.fullmatch(r"LOWEUSJR(\d+)EXTERNALENUS",j)
+        if lowe and name=="Lowe's": j="JR-"+lowe[1]
+        if not re.fullmatch(r"(?:JR-|R)\d+",j): return "",""
+        return j,"https://"+p.netloc+path
     pattern={"depot":r"/job/(\d+)/[^/]+","phenom":r"/us/en/job/([A-Za-z0-9-]+)/[^/]+","workday":r"/(?:en-US/)?[^/]+/job/.+?_(R-?\d+(?:-\d+)?)","wayfair":r"/careers/job/[^/]+/(\d+-\d+)","etsy":r"/jobs/([a-z0-9-]+)"}[kind]
     m=re.fullmatch(pattern,path,re.I)
     if not m: return "",""
@@ -53,6 +64,12 @@ def identity(spec,url):
 
 def candidate(spec,entries):
     # Target's shared title/experience/sponsorship evaluation, with broader US location recognition.
+    entries=[dict(e) for e in entries]
+    if spec[0]=="Costco":
+        for e in entries:
+            if re.fullmatch(r"Career Center(?:\s*[-|].*)?",str(e.get("title","")),re.I):
+                m=re.search(r"(?im)^\s*(?:#+\s*)?((?:Senior\s+|Sr\.?\s+)?Software (?:Engineer|Developer)(?:\s*[-–]\s*[^\n]{1,70}|\s+\d+)?)\s*$",str(e.get("content","")))
+                if m: e["title"]=m[1].strip()
     a=assess(entries)
     title=a["title"]; text="\n".join(str(e.get("content","")) for e in entries)
     titles=[str(e.get("title","")) for e in entries]
@@ -62,6 +79,11 @@ def candidate(spec,entries):
     if FOREIGN.search(evidence): return None
     loc=LOC.search(evidence)
     location=a["location"] or (loc.group(0) if loc else "")
+    if not location:
+        m=re.search(r"\b([A-Za-z][A-Za-z .'-]{1,35}),\s*(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming)\b",evidence,re.I)
+        if m: location=m.group(0)
+    if not location and spec[0]=="Lowe's" and re.search(r"Charlotte Technology Hub",evidence,re.I): location="Charlotte, NC"
+    if not location and spec[0]=="Costco" and re.search(r"Issaquah \(Seattle\), WA",evidence,re.I): location="Issaquah, WA"
     if not location or (a["reason"] and a["reason"]!="US location not established"): return None
     if NONROLE.search(title) or eligibility.EXCLUDED_TITLE.search(title): return None
     if any(filters.no_sponsorship(str(e.get("content",""))) for e in entries): return None
@@ -115,7 +137,15 @@ def run():
     last={r[0]:r[1] for r in lr[1:] if len(r)>=2 and r[1]}
     key=os.getenv("TAVILY_API_KEY",""); budget=Budget(sh) if key else None
     now=datetime.now(timezone.utc); stamp=now.isoformat()
-    selected=choose(specs,last); stopped=False; errors=[]
+    revised={"Costco","Lowe's","eBay","CVS Health"}
+    revised_done={r[0] for r in lr[1:] if len(r)>=6 and r[5].startswith("v2:")}
+    priority=[s for s in specs if s[0] in revised-revised_done]
+    selected=priority or choose(specs,last); stopped=False; errors=[]
+    for name,home,hosts,kind in specs:
+        if name.casefold() not in registered:
+            sheet.company_tab(sh,name)
+            companies.append_row([name,home,"indexed",name.casefold(),"TRUE"],value_input_option="RAW")
+            registered[name.casefold()]={"enabled":True,"ats_type":"indexed"}
     import gspread
     try: applied_rows=sh.worksheet("Applied jobs").get_all_values()
     except gspread.WorksheetNotFound: applied_rows=[]
@@ -125,7 +155,7 @@ def run():
         if not stopped and budget and budget.reserve():
             attempted=True
             try:
-                q=name+" senior software engineer backend frontend full stack developer United States careers"
+                q=name+" software engineer software developer United States job qualifications location"
                 hits=search(key,q,hosts); outcome="Search OK"
                 for e in hits:
                     if not isinstance(e,dict): continue
@@ -138,6 +168,7 @@ def run():
         data=[[n,j,v[0],json.dumps(v[1],ensure_ascii=False)] for (n,j),v in sorted(cache.items())]
         if len(data)+1>ws.row_count: ws.resize(rows=len(data)+100)
         ws.update([CACHE]+data,"A1",value_input_option="RAW")
+        if attempted and name in revised and outcome=="Search OK": outcome="v2: "+outcome
         subset={j:v[1] for (n,j),v in cache.items() if n==name}
         # Register only after an actual qualifying listing is written and read back.
         if not subset and name.casefold() not in registered:
