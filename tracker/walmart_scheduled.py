@@ -32,10 +32,8 @@ def run():
     import gspread
     sh=sheet.connect()
     key=os.getenv("TAVILY_API_KEY","")
-    if not key:
-        print("Walmart index: no API key; skipped")
-        return
-    if not any(c["company"].casefold()=="walmart" and c["enabled"] for c in sheet.read_companies(sh.worksheet("Companies"))):
+    company=next((c for c in sheet.read_companies(sh.worksheet("Companies")) if c["company"].casefold()=="walmart" and c["enabled"]),None)
+    if not company:
         print("Walmart disabled; skipped")
         return
     ws=sheet._get_or_create(sh,"Walmart index cache",CACHE_HEADERS)
@@ -52,20 +50,22 @@ def run():
             continue
         if vals and "job_key" in vals[0]:
             col=vals[0].index("job_key")
-            tracked.update(r[col].rsplit(":",1)[-1].upper() for r in vals[1:] if len(r)>col)
+            status_col=vals[0].index("status") if "status" in vals[0] else -1
+            tracked.update(r[col].rsplit(":",1)[-1].upper() for r in vals[1:] if len(r)>col and (name!="Walmart" or status_col<0 or len(r)<=status_col or r[status_col]!="Pending verification"))
     now=datetime.now(timezone.utc).timestamp()
-    budget=Budget(sh)
+    budget=None
     queries=QUERIES+EXTRA
     # Rotate across all queries using the UTC six-hour slot.
     start=(int(now//21600)*DISCOVERY_PER_RUN)%len(queries)
     attempts=0; error=""
     def request(q):
         nonlocal attempts
-        if not budget.reserve():
+        if not key or budget is None or not budget.reserve():
             return None
         attempts+=1
         return search(key,q)
     try:
+        budget=Budget(sh) if key else None
         for i in range(DISCOVERY_PER_RUN):
             result=request(queries[(start+i)%len(queries)])
             if result is None: break
@@ -97,9 +97,11 @@ def run():
     # Cache never shrinks; update before view. The view is generated, not a tracking worksheet.
     if len(data)+1>ws.row_count: ws.resize(rows=len(data)+100)
     ws.update([CACHE_HEADERS]+data,"A1",value_input_option="RAW")
+    from .walmart_publish import publish
+    publish(sh,cache,company["board_token"],datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
     sheet.refresh_view(sh,"Walmart indexed candidates",VIEW_HEADERS,output)
     ws.hide()
-    print(f"Walmart index: attempts={attempts}, cache={len(cache)}, unverified_candidates={len(output)}, monthly_reserved={budget.used}, error={error or 'none'}")
+    print(f"Walmart index: attempts={attempts}, cache={len(cache)}, unverified_candidates={len(output)}, monthly_reserved={budget.used if budget else 0}, error={error or 'none'}")
     if error: raise RuntimeError("Walmart index search stopped: "+error)
 
 if __name__=="__main__":
