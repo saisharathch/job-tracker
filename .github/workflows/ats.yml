@@ -30,6 +30,8 @@ jobs:
       - name: Test direct Walmart publication
         id: walmart_publish_tests
         run: python -m unittest discover -s tests -p test_walmart_publish.py
+      - name: Test Walmart Home counts
+        run: python -m unittest discover -s tests -p test_home_walmart.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
