@@ -96,6 +96,8 @@ def run(only="all"):
     from .catalog import publish, validate_candidates
     publish(sh)
     validate_candidates(sh)
+    from .onboard import onboard
+    validated = onboard(companies_ws, fetch_jobs, sheet.read_companies(companies_ws))
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
 
@@ -103,7 +105,11 @@ def run(only="all"):
         companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"]]
         before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
         with ThreadPoolExecutor(max_workers=5) as pool:
-            futures = {pool.submit(fetch_company, c): c for c in companies}
+            futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated}
+            for name, fetched in validated.items():
+                all_jobs += fetched
+                fetched_ok.add(name)
+                complete.add(name)
             for fut, c in futures.items():
                 try:
                     fetched = fut.result()
