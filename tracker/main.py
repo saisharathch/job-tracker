@@ -104,6 +104,8 @@ def run(only="all"):
     validate_candidates(sh)
     from .onboard import onboard
     validated = onboard(companies_ws, fetch_jobs, sheet.read_companies(companies_ws))
+    from .expansion import run as expand
+    validated.update(expand(sh, companies_ws, fetch_jobs, sheet.read_companies(companies_ws)))
     # Step 2.1: pause onboarding other Workday employers while validating Walmart.
     workday_validated = {}
     validated.update(workday_validated)
