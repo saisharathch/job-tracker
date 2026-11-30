@@ -118,7 +118,12 @@ def run(only="all"):
         walmart = next((c for c in companies if c["company"].casefold()=="walmart" and c["ats_type"]=="workday"), None)
         if walmart:
             ws, state, old_count = walmart_incremental.load(sh)
-            fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state)
+            from .walmart_promotion import candidate_ids, verified_rows
+            priority = candidate_ids(sh)
+            fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state, priority_ids=priority)
+            reviewed = verified_rows(sh, walmart["board_token"])
+            fetched.extend(reviewed)
+            print("Walmart verification:", len(priority), "indexed priorities;", len(reviewed), "reviewed records", flush=True)
             from . import walmart_official
             official_jobs, official_stats = walmart_official.collect(walmart["board_token"], state)
             print("Walmart official careers:", official_stats, flush=True)
