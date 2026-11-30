@@ -90,6 +90,12 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      - name: Sync application management and follow-ups
+        if: ${{ !cancelled() }}
+        run: python -m tracker.application_management
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Refresh Home directory
         if: ${{ !cancelled() }}
         run: python -m tracker.home
