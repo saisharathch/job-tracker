@@ -115,19 +115,28 @@ def fetch():
     if not found:
         raise ValueError('No Chewy requisition links found; site may require JavaScript')
     jobs = []
+    deferred = []
     for jid, url in found.items():
-        postings = custom.parse_jsonld(browser_get(url) if browser_mode else checked_get(url))
-        if not postings and not browser_mode:
-            postings = custom.parse_jsonld(browser_get(url))
-        if not postings:
-            raise ValueError('No full JobPosting data for ' + jid)
-        if len(postings) != 1:
-            raise ValueError('Unexpected number of JobPosting records for ' + jid)
-        job = custom.to_job(postings[0], url, 'Chewy')
-        if job is None:
-            continue
-        if not job.description:
-            raise ValueError('Missing description for ' + jid)
-        job.id, job.token, job.url = jid, 'chewy', url
-        jobs.append(job)
+        try:
+            postings = custom.parse_jsonld(browser_get(url) if browser_mode else checked_get(url))
+            if not postings and not browser_mode:
+                postings = custom.parse_jsonld(browser_get(url))
+            if len(postings) != 1:
+                deferred.append(jid)
+                continue
+            job = custom.to_job(postings[0], url, 'Chewy')
+            if job is None:
+                continue
+            if not job.description:
+                deferred.append(jid)
+                continue
+            job.id, job.token, job.url = jid, 'chewy', url
+            jobs.append(job)
+        except Exception as exc:
+            deferred.append(jid)
+            print(f'Chewy detail deferred: {jid}: {type(exc).__name__}', flush=True)
+    if deferred:
+        print(f'Chewy partial details: {len(jobs)} parsed, {len(deferred)} deferred; IDs: {", ".join(deferred)}', flush=True)
+    if deferred and not jobs:
+        raise ValueError('Chewy: all available details failed or were incomplete')
     return jobs
