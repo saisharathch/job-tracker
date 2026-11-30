@@ -27,6 +27,9 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_walmart_phase2.py' && python -m unittest discover -s tests -p 'test_walmart_scheduled.py'
       - name: Test Walmart verification and promotion
         run: python -m unittest discover -s tests -p test_walmart_promotion.py
+      - name: Test direct Walmart publication
+        id: walmart_publish_tests
+        run: python -m unittest discover -s tests -p test_walmart_publish.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
@@ -34,8 +37,8 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
-      - name: Discover and cache Walmart indexed candidates
-        if: ${{ !cancelled() }}
+      - name: Discover and publish Walmart indexed candidates
+        if: ${{ !cancelled() && steps.walmart_publish_tests.outcome == 'success' }}
         run: python -m tracker.walmart_scheduled
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
