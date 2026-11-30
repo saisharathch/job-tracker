@@ -2,7 +2,15 @@
 import re
 
 MAX_YEARS = 8
-EXCLUDED_TITLE = re.compile(r"\b(?:distinguished|fellow|staff|principal|lead|manager|management|director|head|vp|vice president|chief)\b", re.I)
+SECURITY_ROLE = re.compile(
+    r"\b(?:product|application|app|cloud|infrastructure|platform|information|offensive|defensive|network|software|data|corporate|enterprise|endpoint|mobile|system|systems)\s+security\b"
+    r"|\bsecurity\s+(?:engineer(?:ing)?|developer|analyst|specialist|architect|researcher|operations)\b"
+    r"|\b(?:cyber[- ]?security|appsec|devsecops|infosec|iam|identity\s+(?:and|&)\s+access\s+management|identity\s+access\s+management)\b"
+    r"|\b(?:penetration\s+test(?:er|ing)|red\s+team|blue\s+team|security\s+assurance|security\s+software|security\s+platform)\b"
+    r"|\b(?:software\s+engineer|developer)\b[\s,:/()\-–—]+security\b", re.I)
+SENIORITY = re.compile(r"\b(?:distinguished|fellow|staff|principal|lead|manager|management|director|head|vp|vice president|chief)\b", re.I)
+# Shared by direct ATS, cached indexes, publication and existing-row cleanup.
+EXCLUDED_TITLE = re.compile(SENIORITY.pattern+"|"+SECURITY_ROLE.pattern,re.I)
 YEARS = re.compile(r"\b(?:(?P<comparison>more than|over|greater than|at least|minimum of)\s+)?(?P<low>\d{1,2})(?:\s*(?:[-–—]|to)\s*(?P<high>\d{1,2}))?\s*\+?\s*(?:years?|yrs?)\b(?P<tail>[^.;\n]{0,100})", re.I)
 PREFERRED = re.compile(r"\b(?:preferred(?: qualifications)?|nice[- ]to[- ]have|bonus points?|desired qualifications|good to have)\b", re.I)
 REQUIRED = re.compile(r"\b(?:minimum qualifications|required qualifications|basic qualifications|minimum requirements|required experience|what you.ll need)\b", re.I)
@@ -52,6 +60,8 @@ def clearance_required(text):
 def reason(title, description):
     if clearance_required(description):
         return "Security clearance mentioned in job description"
+    if SECURITY_ROLE.search(title or ""):
+        return "Excluded security-focused role"
     if EXCLUDED_TITLE.search(title or ""):
         return "Excluded seniority"
     evidence = experience_exclusion(description)
@@ -59,6 +69,8 @@ def reason(title, description):
 
 def stored_reason(row):
     # Older rows store snippets without section context; do not infer required vs preferred.
+    if SECURITY_ROLE.search(str(row.get("title",""))):
+        return "Excluded security-focused role"
     if EXCLUDED_TITLE.search(str(row.get("title",""))):
         return "Excluded seniority"
     return ""
