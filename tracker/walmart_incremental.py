@@ -42,10 +42,19 @@ def request(method, url, **kwargs):
         raise ValueError("Unexpected Workday response")
     return response.json()
 
+def is_priority(path, entry, priority_ids):
+    # Only use paths actually returned by Workday; never synthesize detail URLs.
+    ids = set(re.findall(r"(?<![A-Za-z0-9])R-\d+(?!\d)", path.upper()))
+    ids.update(str(x).upper() for x in entry.get("bulletFields",[]) if isinstance(x,str))
+    return bool(ids.intersection(priority_ids))
+
+def prioritize(queue, priority_ids):
+    return sorted(queue.items(), key=lambda pair: not is_priority(pair[0],pair[1],priority_ids))
+
 def initial():
     return {"query":0,"offset":0,"queue":{},"cache":{},"cooldown":0,"cycle":0}
 
-def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail_budget=DETAIL_BUDGET):
+def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail_budget=DETAIL_BUDGET, priority_ids=()):
     now = time.time() if now is None else now
     host, tenant, site = workday.parse_board(token)
     root = "https://"+host
@@ -96,11 +105,11 @@ def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail
                     state["cycle"]+=1
                     break
         # Drain oldest queued listings; cache only complete details.
-        for path, entry in list(state["queue"].items()):
+        for path, entry in prioritize(state["queue"], priority_ids):
             if stats["details"] >= detail_budget:
                 break
             cached=state["cache"].get(path)
-            if cached:
+            if cached and not is_priority(path, entry, priority_ids):
                 stats["cached"]+=1
                 job=Job(**cached["job"])
                 jobs[job.key]=job
@@ -112,6 +121,8 @@ def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail
             jid=str(info.get("jobReqId") or "")
             if info.get("canApply") is False:
                 stats["closed"]+=1
+            elif is_priority(path, entry, priority_ids) and (info.get("canApply") is not True or jid.upper() not in priority_ids):
+                stats["incomplete"]+=1
             elif not desc or not jid:
                 stats["incomplete"]+=1
             else:
