@@ -58,6 +58,8 @@ def evaluate(url, items, enriched=False):
         reason="Excluded non-target role"
     elif any(CLOSED.search(text) for text in excerpts):
         reason="Index indicates closed"
+    elif any(eligibility.clearance_required(t) for t in excerpts):
+        reason="Security clearance mentioned"
     elif sponsorship=="Not available":
         reason="Explicit no sponsorship"
     elif foreign and not location:
