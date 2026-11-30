@@ -38,10 +38,10 @@ def run():
         open_count=m[2] if m else ""
         new_count=m[3] if m else ""
         ats=c["ats_type"]
-        if name.casefold()=="walmart" and jobs is not None:
+        if (name.casefold()=="walmart" or c["ats_type"]=="indexed") and jobs is not None:
             open_count,new_count,pending=walmart_counts(jobs.get_all_values(),new_count)
-            ats="Workday + Tavily"
-            print(f"Home Walmart: available={open_count}, pending={pending}, new including today's indexed={new_count}",flush=True)
+            ats="Workday + Tavily" if name.casefold()=="walmart" else "Official index + Tavily"
+            print(f"Home {name}: available={open_count}, pending={pending}, new including today's indexed={new_count}",flush=True)
         rows.append([name, ats, open_count, new_count, m[4] if m else "", count, False, False,pending])
     if len(rows)+1 > home.row_count:
         home.resize(rows=len(rows)+100)
