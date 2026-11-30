@@ -1,0 +1,32 @@
+name: Walmart Connectivity Test
+on:
+  workflow_dispatch:
+    inputs:
+      authorized_live:
+        description: 'Run live requests ONLY if Walmart has explicitly authorized this API use'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: walmart-connectivity-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline captured-response regression tests
+        run: python -m unittest discover -s tests -p test_walmart_capture.py
+      - name: Authorization-gated connectivity test
+        env:
+          AUTHORIZED_LIVE: ${{ inputs.authorized_live }}
+          WALMART_AUTHORIZED_PAYLOADS: ${{ secrets.WALMART_AUTHORIZED_PAYLOADS }}
+        run: python -m tracker.walmart_connectivity
