@@ -39,6 +39,9 @@ jobs:
         run: python -m unittest discover -s tests -p test_walmart_publish.py
       - name: Test Walmart Home counts
         run: python -m unittest discover -s tests -p test_home_walmart.py
+      - name: Test Target indexed discovery
+        id: target_tests
+        run: python -m unittest discover -s tests -p test_company_index.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
@@ -49,6 +52,13 @@ jobs:
       - name: Discover and publish Walmart indexed candidates
         if: ${{ !cancelled() && steps.walmart_publish_tests.outcome == 'success' }}
         run: python -m tracker.walmart_scheduled
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      - name: Discover and publish Target jobs
+        if: ${{ !cancelled() && steps.target_tests.outcome == 'success' }}
+        run: python -m tracker.company_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
