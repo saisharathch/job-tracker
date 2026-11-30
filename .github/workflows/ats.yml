@@ -102,3 +102,12 @@ jobs:
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - name: Refresh resume-based Top Matches
+        if: ${{ !cancelled() }}
+        run: python -m tracker.top_matches
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
+          RESUME_YEARS: ${{ secrets.RESUME_YEARS }}
+          RESUME_ROLES: ${{ secrets.RESUME_ROLES }}
