@@ -113,6 +113,10 @@ def run(only="all"):
         if walmart:
             ws, state, old_count = walmart_incremental.load(sh)
             fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state)
+            from . import walmart_official
+            official_jobs, official_stats = walmart_official.collect(walmart["board_token"], state)
+            print("Walmart official careers:", official_stats, flush=True)
+            fetched = list({j.key:j for j in official_jobs + fetched}.values())
             validated[walmart["company"]] = fetched
             workday_validated[walmart["company"]] = fetched
             checkpoint = (ws, state, old_count)
