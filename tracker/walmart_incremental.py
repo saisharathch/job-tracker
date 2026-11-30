@@ -57,13 +57,15 @@ def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail
     state["cache"] = {k:v for k,v in state["cache"].items() if now-v["at"] < TTL}
     if now < state["cooldown"]:
         stats["deferred"]=1
+        stats["reason"]="saved cooldown"
+        stats["resume_utc"]=datetime.fromtimestamp(state["cooldown"],timezone.utc).isoformat()
         return [], stats
     def eligible(title):
         return not chewy.EXCLUDE.search(title) and bool(re.search(
             r"\b(?:software|front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api|sde|swe|java|python|react|javascript)\b", title,re.I))
     try:
         # Bound backlog so details are not starved; finish one full search cycle before restarting.
-        for _ in range(page_budget):
+        for _ in range(page_budget if not state["queue"] else 0):
             if len(state["queue"]) >= 80:
                 break
             q = SEARCHES[state["query"]]
@@ -132,12 +134,16 @@ def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail
                     state["cache"][path]={"at":now,"job":asdict(job)}
             del state["queue"][path]
     except Deferred as exc:
-        state["cooldown"]=now+exc.seconds
+        state["cooldown"]=time.time()+exc.seconds if now > 1000000000 else now+exc.seconds
         stats["deferred"]=1
+        stats["reason"]="HTTP 429"
+        stats["resume_utc"]=datetime.fromtimestamp(state["cooldown"],timezone.utc).isoformat()
     except (requests.RequestException,ValueError,KeyError,TypeError) as exc:
         stats["deferred"]=1
         state["cooldown"]=now+3600
-        print("Walmart incremental collection deferred:",type(exc).__name__,flush=True)
+        stats["reason"]=type(exc).__name__ + ": " + str(exc)[:240]
+        stats["resume_utc"]=datetime.fromtimestamp(state["cooldown"],timezone.utc).isoformat()
+        print("Walmart incremental collection deferred:",stats["reason"],flush=True)
     return list(jobs.values()),stats
 
 def load(sh):
