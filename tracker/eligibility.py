@@ -40,7 +40,18 @@ def experience_exclusion(text):
         return ""
     return next((e for n,e in values if n > MAX_YEARS), "")
 
+CLEARANCE = re.compile(
+    r"\bsecurity\s+clearances?\b|\b(?:secret|top[- ]secret|TS/SCI|TS\s*/\s*SCI|SCI|DOE\s+Q|public trust)\s+clearances?\b"
+    r"|\b(?:active|current|valid|required|obtain|maintain|hold|possess|eligible for)\s+(?:an?\s+)?(?:U\.?\s*S\.?\s+)?(?:top[- ]secret|secret|TS/SCI)\b"
+    r"|\b(?:TS/SCI|top[- ]secret)\b", re.I)
+
+def clearance_required(text):
+    """Conservatively exclude clearance mentions anywhere in the JD."""
+    return bool(CLEARANCE.search(text or ""))
+
 def reason(title, description):
+    if clearance_required(description):
+        return "Security clearance mentioned in job description"
     if EXCLUDED_TITLE.search(title or ""):
         return "Excluded seniority"
     evidence = experience_exclusion(description)
