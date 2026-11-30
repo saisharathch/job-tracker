@@ -45,6 +45,9 @@ jobs:
       - name: Test bulk company discovery
         id: bulk_tests
         run: python -m unittest discover -s tests -p test_bulk_index.py
+      - name: Test job verification and enrichment
+        id: verification_tests
+        run: python -m unittest discover -s tests -p test_verify_jobs.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
@@ -73,6 +76,13 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      - name: Verify and enrich official job descriptions
+        if: ${{ !cancelled() && steps.verification_tests.outcome == 'success' }}
+        run: python -m tracker.verify_jobs
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
       - name: Update company recruiter tabs
         if: ${{ !cancelled() }}
         run: python -m tracker.recruiters
