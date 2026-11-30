@@ -7,7 +7,7 @@ from . import custom
 
 URL = 'https://careers.chewy.com/us/en/c/technology-jobs'
 TITLE = re.compile(r'\bsoftware\s+engineer\b', re.I)
-EXCLUDE = re.compile(r'\b(?:staff|principal|lead|manager|management|director|head|vp|vice president|chief)\b', re.I)
+EXCLUDE = re.compile(r'\b(?:distinguished|fellow|staff|principal|lead|manager|management|director|head|vp|vice president|chief)\b', re.I)
 
 def title_ok(title):
     return bool(TITLE.search(title) and not EXCLUDE.search(title))
