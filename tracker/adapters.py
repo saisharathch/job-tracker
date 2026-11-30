@@ -47,6 +47,11 @@ class Job:
 
 def detect_ats(careers_url: str):
     """Return (ats_type, board_token) from a careers URL, or ('', '') if unknown."""
+    from .workday import token_for
+    try:
+        return "workday", token_for(careers_url or "")
+    except ValueError:
+        pass
     for ats, pat in ATS_PATTERNS:
         m = re.search(pat, careers_url or "")
         if m:
@@ -151,7 +156,12 @@ def fetch_smartrecruiters(token, company):
     return jobs
 
 
-ADAPTERS = {"greenhouse": fetch_greenhouse, "ashby": fetch_ashby, "lever": fetch_lever, "smartrecruiters": fetch_smartrecruiters}
+def fetch_workday(token, company):
+    from .workday import fetch
+    return fetch(token, company)
+
+
+ADAPTERS = {"workday": fetch_workday, "greenhouse": fetch_greenhouse, "ashby": fetch_ashby, "lever": fetch_lever, "smartrecruiters": fetch_smartrecruiters}
 
 
 def fetch_jobs(ats, token, company):
