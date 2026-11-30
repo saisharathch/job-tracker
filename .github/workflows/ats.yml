@@ -23,6 +23,8 @@ jobs:
         run: python -m unittest discover -s tests -p test_walmart_incremental.py
       - name: Test Walmart captured-response parser
         run: python -m unittest discover -s tests -p test_walmart_capture.py
+      - name: Test Walmart indexed discovery integration
+        run: python -m unittest discover -s tests -p 'test_walmart_phase2.py' && python -m unittest discover -s tests -p 'test_walmart_scheduled.py'
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
@@ -30,6 +32,13 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
+      - name: Discover and cache Walmart indexed candidates
+        if: ${{ !cancelled() }}
+        run: python -m tracker.walmart_scheduled
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Update company recruiter tabs
         if: ${{ !cancelled() }}
         run: python -m tracker.recruiters
