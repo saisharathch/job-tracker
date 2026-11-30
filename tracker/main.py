@@ -132,6 +132,11 @@ def run(only="all"):
             workday_validated[walmart["company"]] = fetched
             checkpoint = (ws, state, old_count)
             print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
+        # Indexed employers are refreshed by the dedicated scheduled index step.
+        for c in companies:
+            if c["company"].casefold()=="target" and c["ats_type"]=="indexed":
+                validated[c["company"]]=[]
+                workday_validated[c["company"]]=[]
         before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated}
