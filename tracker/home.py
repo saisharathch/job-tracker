@@ -2,7 +2,18 @@
 from . import sheet
 
 HEADERS = ["Company", "ATS", "Open jobs", "New this run", "Applied", "Recruiters", "Open jobs tab", "Open recruiters tab"]
+DISPLAY_HEADERS = HEADERS[:3]+["New this run / indexed today"]+HEADERS[4:]+["Pending verification"]
 SUPPORT = {"Jobs", "Companies", "Company catalog", "Dashboard", "Recent jobs", "Recruiters", "Outreach", "Follow ups", "Run log", "Recruiter log", "Sponsorship history"}
+
+def walmart_counts(values, fallback_new=0, now=None):
+    """Read the actual company tab after publication, not the earlier dashboard snapshot."""
+    from datetime import datetime, timezone
+    today=(now or datetime.now(timezone.utc)).date().isoformat()
+    rows=[dict(zip(values[0],r)) for r in values[1:]] if values else []
+    available=[r for r in rows if r.get("status") in ("Active","Pending verification") and sheet.needs_application(r)]
+    pending=sum(r.get("status")=="Pending verification" for r in available)
+    new_pending=sum(r.get("status")=="Pending verification" and r.get("first_seen","")[:10]==today for r in available)
+    return len(available), int(fallback_new or 0)+new_pending, pending
 
 def run():
     sh = sheet.connect()
@@ -10,7 +21,7 @@ def run():
     companies = sheet.read_companies(tabs["Companies"])
     metrics = {r[0]: r for r in tabs["Dashboard"].get_all_values()[1:] if len(r) >= 6} if "Dashboard" in tabs else {}
     home = sheet._get_or_create(sh, "Home", HEADERS)
-    if home.row_values(1) not in (HEADERS, HEADERS+["Pending verification"]):
+    if home.row_values(1) not in (HEADERS, HEADERS+["Pending verification"], DISPLAY_HEADERS):
         raise ValueError("Home header mismatch; no data overwritten")
     rows, links = [], []
     seen = set()
@@ -24,16 +35,18 @@ def run():
         m = metrics.get(name, [])
         count = len([r for r in recruiters.get_all_values()[1:] if len(r)>1 and r[1]]) if recruiters else 0
         pending=0
-        if name.casefold()=="walmart" and jobs:
-            vals=jobs.get_all_values()
-            if vals and "status" in vals[0]:
-                idx=vals[0].index("status")
-                pending=sum(len(r)>idx and r[idx]=="Pending verification" for r in vals[1:])
-        rows.append([name, c["ats_type"], m[2] if m else "", m[3] if m else "", m[4] if m else "", count, False, False,pending])
+        open_count=m[2] if m else ""
+        new_count=m[3] if m else ""
+        ats=c["ats_type"]
+        if name.casefold()=="walmart" and jobs is not None:
+            open_count,new_count,pending=walmart_counts(jobs.get_all_values(),new_count)
+            ats="Workday + Tavily"
+            print(f"Home Walmart: available={open_count}, pending={pending}, new including today's indexed={new_count}",flush=True)
+        rows.append([name, ats, open_count, new_count, m[4] if m else "", count, False, False,pending])
     if len(rows)+1 > home.row_count:
         home.resize(rows=len(rows)+100)
     old_count = len(home.get_all_values())
-    home.update([HEADERS+["Pending verification"]]+rows, "A1", value_input_option="RAW")
+    home.update([DISPLAY_HEADERS]+rows, "A1", value_input_option="RAW")
     if old_count > len(rows)+1:
         home.batch_clear([f"A{len(rows)+2}:I{old_count}"])
     requests = [
