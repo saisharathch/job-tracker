@@ -42,6 +42,9 @@ jobs:
       - name: Test Target indexed discovery
         id: target_tests
         run: python -m unittest discover -s tests -p test_company_index.py
+      - name: Test bulk company discovery
+        id: bulk_tests
+        run: python -m unittest discover -s tests -p test_bulk_index.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
@@ -59,6 +62,13 @@ jobs:
       - name: Discover and publish Target jobs
         if: ${{ !cancelled() && steps.target_tests.outcome == 'success' }}
         run: python -m tracker.company_index
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      - name: Discover and publish bulk company jobs
+        if: ${{ !cancelled() && steps.bulk_tests.outcome == 'success' }}
+        run: python -m tracker.bulk_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
