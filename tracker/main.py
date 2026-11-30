@@ -98,6 +98,9 @@ def run(only="all"):
     validate_candidates(sh)
     from .onboard import onboard
     validated = onboard(companies_ws, fetch_jobs, sheet.read_companies(companies_ws))
+    from .workday import onboard as onboard_workday
+    workday_validated = onboard_workday(companies_ws, sheet.read_companies(companies_ws))
+    validated.update(workday_validated)
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
 
@@ -109,7 +112,8 @@ def run(only="all"):
             for name, fetched in validated.items():
                 all_jobs += fetched
                 fetched_ok.add(name)
-                complete.add(name)
+                if name not in workday_validated:
+                    complete.add(name)
             for fut, c in futures.items():
                 try:
                     fetched = fut.result()
