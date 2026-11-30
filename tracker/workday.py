@@ -2,7 +2,9 @@
 import re
 import time
 from urllib.parse import urlsplit
-from datetime import date
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
+import requests
 from .adapters import Job, clean_html, _session
 from .matcher import find_salary
 
@@ -33,27 +35,45 @@ def token_for(url):
     return f"https://{host}/{site}"
 
 def request_json(method, url, **kwargs):
-    time.sleep(.35)
-    response = _session.request(method, url, timeout=25, allow_redirects=False, **kwargs)
-    if response.status_code != 200:
-        raise ValueError(f"Workday HTTP {response.status_code}")
-    return response.json()
+    # Independent client: avoid hidden retries from the shared ATS transport.
+    # Never bypass access restrictions or rotate identities.
+    for attempt in range(2):
+        time.sleep(2)
+        response = requests.request(method, url, timeout=25, allow_redirects=False,
+                                    headers={"User-Agent": "job-tracker/1.0", "Accept": "application/json"}, **kwargs)
+        if response.status_code == 200:
+            return response.json()
+        if response.status_code != 429 or attempt:
+            raise ValueError(f"Workday HTTP {response.status_code}")
+        header = response.headers.get("Retry-After", "")
+        try:
+            delay = float(header)
+        except ValueError:
+            try:
+                delay = (parsedate_to_datetime(header) - datetime.now(timezone.utc)).total_seconds()
+            except (ValueError, TypeError, OverflowError):
+                delay = 60
+        if delay > 120:
+            raise ValueError("Workday HTTP 429; server requests longer cooldown, deferred")
+        print("Workday rate limited; honoring cooldown before one retry", flush=True)
+        time.sleep(max(60, delay))
+    raise ValueError("Workday HTTP 429")
 
 def fetch(token, company, request=request_json):
     host, tenant, site = parse_board(token)
     root = f"https://{host}"
     base = f"{root}/wday/cxs/{tenant}/{site}"
     found = {}
-    for search in SEARCHES:
+    for search in SEARCHES[:2]:
         offset, total = 0, None
-        while offset < 400:
+        while offset < 60:
             payload = {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": search}
             data = request("POST", base + "/jobs", json=payload)
             entries = data["jobPostings"]
             if total is None:
                 total = int(data["total"])
             if not entries:
-                if offset < min(total,400):
+                if offset < min(total,60):
                     raise ValueError("Workday incomplete pagination")
                 break
             for entry in entries:
@@ -64,17 +84,20 @@ def fetch(token, company, request=request_json):
             offset += len(entries)
             if offset >= total:
                 break
-        if total is not None and total > 400:
-            print(f"{company}: search {search!r} capped at 400; partial coverage")
+        if total is not None and total > 60:
+            print(f"{company}: search {search!r} capped at 60; partial coverage")
     from .chewy import EXCLUDE
     jobs = {}
+    detail_count = 0
+    print(f"{company}: {len(found)} unique search results", flush=True)
     for path, entry in found.items():
         title = entry.get("title","")
         if EXCLUDE.search(title) or not re.search(r"\b(?:software|front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api|sde|swe)\b",title,re.I):
             continue
-        if len(jobs) >= 120:
+        if detail_count >= 20:
             print(f"{company}: detail cap reached; partial coverage")
             break
+        detail_count += 1
         info = request("GET", base + path)["jobPostingInfo"]
         if info.get("canApply") is False:
             continue
@@ -96,6 +119,7 @@ def fetch(token, company, request=request_json):
         remote = "remote" in (str(info.get("remoteType",""))+" "+location).lower()
         jobs[jid] = Job("workday", token_for(token), company, jid, info.get("title") or title,
                         location, "", find_salary(desc), posted, root+"/"+site+path, desc, remote)
+    print(f"{company}: {detail_count} detail requests, {len(jobs)} eligible complete postings", flush=True)
     return list(jobs.values())
 
 def onboard(ws, existing, fetcher=fetch):
