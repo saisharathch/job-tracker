@@ -29,10 +29,16 @@ def to_row(job, match):
     }
 
 
-def match_all(jobs):
+def match_all(jobs, rejected=None):
+    from .eligibility import reason
     """Returns ({key: row}, {"non_us": n, "no_sponsorship": n})."""
     out, ex = {}, {"non_us": 0, "no_sponsorship": 0}
     for j in jobs:
+        exclusion = reason(j.title, j.description)
+        if exclusion:
+            if rejected is not None:
+                rejected[j.key] = exclusion
+            continue
         if config.US_ONLY and not filters.location_ok(j.location):
             ex["non_us"] += 1
             continue
@@ -150,13 +156,15 @@ def run(only="all"):
         all_jobs += agg_jobs
         errors += agg_errors
 
-    current, ex = match_all(all_jobs)
+    rejected = {}
+    current, ex = match_all(all_jobs, rejected)
+    print("Eligibility excluded:", len(rejected), flush=True)
     if walmart_stats is not None:
         subset = [j for j in all_jobs if j.company.casefold()=="walmart"]
         wm, excluded = match_all(subset)
         print("Walmart final filters:", excluded, "details evaluated:", len(subset), "matched:", len(wm), "other excluded:", len(subset)-len(wm)-sum(excluded.values()), flush=True)
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
-    stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs})
+    stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs}, rejected=rejected)
 
     if checkpoint is not None:
         walmart_incremental.save(*checkpoint)
