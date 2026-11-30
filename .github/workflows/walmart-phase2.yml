@@ -1,0 +1,41 @@
+name: Walmart Phase 2 Enrichment
+on:
+  workflow_dispatch:
+    inputs:
+      offset:
+        description: 'Enrichment starting offset (0 for first batch)'
+        type: number
+        default: 0
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: walmart-tavily-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - name: Test discovery and enrichment
+        run: python -m unittest discover -s tests -p 'test_walmart_phase2.py'
+      - name: Discover and enrich official indexed postings
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          OFFSET: ${{ inputs.offset }}
+        run: python -m tracker.walmart_phase2 --offset "$OFFSET"
+      - name: Save phase 2 report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: walmart-phase2-report
+          path: walmart-phase2.json
+          if-no-files-found: warn
+          retention-days: 7
