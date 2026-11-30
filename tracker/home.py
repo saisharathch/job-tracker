@@ -22,7 +22,9 @@ def run():
     companies = sheet.read_companies(tabs["Companies"])
     metrics = {r[0]: r for r in tabs["Dashboard"].get_all_values()[1:] if len(r) >= 6} if "Dashboard" in tabs else {}
     home = sheet._get_or_create(sh, "Home", HEADERS)
-    if home.row_values(1) not in (HEADERS, HEADERS+["Pending verification"], DISPLAY_HEADERS, STATUS_HEADERS):
+    actual_headers = home.row_values(1)
+    # Top Matches owns K1; Home owns only A:J. Preserve the link.
+    if actual_headers not in (HEADERS, HEADERS+["Pending verification"], DISPLAY_HEADERS, STATUS_HEADERS, STATUS_HEADERS+["Top Matches"]):
         raise ValueError("Home header mismatch; no data overwritten")
     discovery={}
     if "Bulk discovery log" in tabs:
