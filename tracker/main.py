@@ -134,7 +134,7 @@ def run(only="all"):
             print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
         # Indexed employers are refreshed by the dedicated scheduled index step.
         for c in companies:
-            if c["company"].casefold()=="target" and c["ats_type"]=="indexed":
+            if c["ats_type"]=="indexed":
                 validated[c["company"]]=[]
                 workday_validated[c["company"]]=[]
         before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
