@@ -1,0 +1,34 @@
+name: Walmart Tavily Discovery Pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: walmart-tavily-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - name: Test discovery filters
+        run: python -m unittest discover -s tests -p test_walmart_tavily.py
+      - name: Search official indexed job postings
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        run: python -m tracker.walmart_tavily
+      - name: Save discovery report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: walmart-discovery-report
+          path: walmart-pilot.json
+          if-no-files-found: warn
+          retention-days: 7
