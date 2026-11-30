@@ -80,7 +80,8 @@ def plan_changes(existing_rows, current, fetched_companies, now, close_after=Non
 def connect():
     import gspread
     info = json.loads(os.environ["GOOGLE_CREDENTIALS"])
-    gc = gspread.service_account_from_dict(info)
+    from .quota import QuotaHTTPClient
+    gc = gspread.service_account_from_dict(info, http_client=QuotaHTTPClient)
     return gc.open_by_key(config.SHEET_ID)
 
 
