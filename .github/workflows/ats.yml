@@ -21,6 +21,8 @@ jobs:
         run: python -m unittest discover -s tests -p test_workday.py
       - name: Test Walmart incremental collection
         run: python -m unittest discover -s tests -p test_walmart_incremental.py
+      - name: Test Walmart captured-response parser
+        run: python -m unittest discover -s tests -p test_walmart_capture.py
       - run: python -m playwright install --with-deps chromium
       - run: python -m tracker.main --only ats
         env:
