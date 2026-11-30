@@ -102,7 +102,7 @@ def plan(spec,existing,cache,now,applied=()):
         a=candidate(spec,entries)
         if not a:
             # Only definite disqualifiers exclude previous pending rows; incomplete index evidence is not closure.
-            if old and (any(eligibility.EXCLUDED_TITLE.search(str(e.get("title",""))) or filters.no_sponsorship(str(e.get("content",""))) for e in entries) or any(n>8 for e in entries for n,_ in eligibility.requirements(str(e.get("content",""))))):
+            if old and (any(eligibility.EXCLUDED_TITLE.search(str(e.get("title",""))) or eligibility.clearance_required(str(e.get("content",""))) or filters.no_sponsorship(str(e.get("content",""))) for e in entries) or any(n>8 for e in entries for n,_ in eligibility.requirements(str(e.get("content",""))))):
                 updates.append((old[0],{**old[1],"status":"Excluded"})); seen.add(old[0])
             continue
         url=next((u for e in entries for i,u in [identity(spec,e.get("url"))] if i==jid),"")
