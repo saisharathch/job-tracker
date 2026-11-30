@@ -176,6 +176,9 @@ def run(only="all"):
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
     stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs}, rejected=rejected)
 
+    from .job_insights import capture
+    capture(sh, all_jobs, current, now)
+
     if checkpoint is not None:
         walmart_incremental.save(*checkpoint)
     log_ws.append_row([now, len(fetched_ok), len(errors), len(all_jobs), len(current),
