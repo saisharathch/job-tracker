@@ -9,7 +9,7 @@ from .walmart_phase2 import QUERIES, EXTRA, group, evaluate, search
 CACHE_HEADERS=["official_url","last_discovered","last_enriched","evidence_json"]
 VIEW_HEADERS=["requisition_id","title","location_evidence","experience_years_evidence","sponsorship","tech_stack_evidence","official_url","status","last_discovered","last_enriched"]
 TTL=7*86400
-DISCOVERY_PER_RUN=3
+DISCOVERY_PER_RUN=2
 ENRICH_PER_RUN=2
 
 def due(value,now):
