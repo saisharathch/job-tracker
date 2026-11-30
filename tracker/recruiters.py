@@ -60,6 +60,9 @@ def run():
     last = {r[0]: r[1] for r in log.get_all_values()[1:] if len(r) >= 2}
     today = datetime.now(timezone.utc).date()
     budget = 0
+    from .tavily_budget import Budget
+    shared = Budget(sh) if key else None
+    stopped = False
     for company in dict.fromkeys(c["company"] for c in companies if c["enabled"] and c["company"]):
         title = company + " - Recruiters"
         try:
@@ -75,7 +78,7 @@ def run():
                 continue
             if last.get(company) and (today - datetime.fromisoformat(last[company]).date()).days < 7:
                 continue
-            if budget >= 25:
+            if stopped or budget >= 5 or not shared.reserve():
                 continue
             budget += 1
             rows = ws.get_all_values()[1:]
@@ -94,6 +97,7 @@ def run():
             print(f"{company}: {len(found)} candidates, {len(new)} new")
         except Exception as exc:
             errors += 1
+            stopped = True  # do not continue requests after a provider or budget failure
             print(f"{company}: recruiter discovery failed ({type(exc).__name__})")
     if not key:
         print("Recruiter tabs prepared; TAVILY_API_KEY missing, search skipped.")
