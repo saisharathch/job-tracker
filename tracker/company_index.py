@@ -57,6 +57,7 @@ def assess(entries):
     if any(eligibility.EXCLUDED_TITLE.search(t) or NON_TARGET.search(t) for t in titles): reason="Seniority or non-target role"
     elif not TITLE.search(title) or not (SW.search(title) or any(SW.search(t) for t in texts)): reason="Software role not established"
     elif any(CLOSED.search(t) for t in texts): reason="Indexed closure"
+    elif any(eligibility.clearance_required(t) for t in texts): reason="Security clearance mentioned"
     elif any(filters.no_sponsorship(t) for t in texts): reason="Explicit no sponsorship"
     elif any(n>8 for n in years): reason="Experience over 8 or ambiguous"
     elif any(FOREIGN_LOC.search(t[:400]) for t in texts) or FOREIGN_LOC.search(title): reason="Foreign location evidence"
