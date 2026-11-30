@@ -1,5 +1,12 @@
 name: Company boards (ATS + custom pages)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'tracker/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/ats.yml'
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch:
