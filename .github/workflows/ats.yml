@@ -109,6 +109,7 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Refresh resume-based Top Matches
+        id: top_matches
         if: ${{ !cancelled() }}
         run: python -m tracker.top_matches
         env:
@@ -120,6 +121,12 @@ jobs:
       - name: Generate job description insights
         if: ${{ success() }}
         run: python -m tracker.job_insights
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - name: Refresh daily job digest
+        if: ${{ !cancelled() && steps.top_matches.outcome == 'success' }}
+        run: python -m tracker.daily_digest
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
