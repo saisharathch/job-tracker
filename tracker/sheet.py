@@ -58,7 +58,7 @@ def plan_changes(existing_rows, current, fetched_companies, now, close_after=Non
             stats["new"] += 1
 
     for key, (n, old) in existing.items():
-        if key in current or old.get("status") == "Closed":
+        if key in current or old.get("status") in ("Closed", "Excluded"):
             continue
         if old.get("source") in config.AGGREGATOR_SOURCES:      # aggregator rows close by age only
             if _stale(old.get("last_seen"), now, config.STALE_DAYS):
@@ -139,7 +139,9 @@ def company_tab(sh, name):
     return ws
 
 
-def update_company_tabs(sh, legacy, companies, current, now, complete=None, observed=None):
+def update_company_tabs(sh, legacy, companies, current, now, complete=None, observed=None, rejected=None):
+    from .eligibility import stored_reason
+    rejected = rejected or {}
     old_rows = read_jobs(legacy) if legacy is not None else []
     names = {}
     for name in [c["company"] for c in companies] + [row["company"] for _, row in old_rows if row.get("job_key")]:
@@ -168,6 +170,11 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         # A posting still on the board but no longer matching is not expired.
         candidates = [(n, row) for n, row in existing if row.get("job_key") in matches or row.get("job_key") not in (observed or set())]
         updates, appends, counts = plan_changes(candidates, matches, safe, now)
+        excluded = [(n, {**row, 'status': 'Excluded'}) for n, row in existing
+                    if row.get('job_key') not in matches and (row.get('job_key') in rejected or stored_reason(row))
+                    and row.get('status') != 'Excluded']
+        excluded_keys = {row['job_key'] for _, row in excluded}
+        updates = [(n,row) for n,row in updates if row.get('job_key') not in excluded_keys] + excluded
         apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS)
         if existing or appends:
             ws.sort((1, "des"), range=f"A2:Y{max(2, len(existing) + len(appends) + 1)}")
@@ -301,5 +308,5 @@ def filter_unapplied(sh, ws):
                   "endColumnIndex": len(COMPANY_JOB_HEADERS)},
         "filterSpecs": [{"columnIndex": index, "filterCriteria": {"hiddenValues": [
             "Applied", "Interview", "Offer", "Rejected", "Accepted", "Withdrawn", "Ignore"
-        ]}}]
+        ]}}, {"columnIndex": COMPANY_JOB_HEADERS.index("status"), "filterCriteria": {"hiddenValues": ["Excluded"]}}]
     }}}]})
