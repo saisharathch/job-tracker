@@ -41,7 +41,7 @@ def run():
     required=["Company","Open jobs","New this run / indexed today","Pending verification","Discovery status"]
     if not all(h in headers for h in required): raise ValueError("Home header mismatch")
     from gspread.utils import rowcol_to_a1
-    updates=[]; total=0; all_recent=[]
+    updates=[]; total=0; all_recent=[]; review_candidates=[]
     for n,values in enumerate(home_values[1:],2):
         if not values: continue
         name=values[0]
@@ -54,6 +54,7 @@ def run():
         total+=count
         for raw in vals[1:]:
             row=dict(zip(vals[0],raw))
+            review_candidates.append(row)
             if available(row,today): all_recent.append(row)
         fields={"Open jobs":count,"New this run / indexed today":new,"Pending verification":pending}
         status_idx=headers.index("Discovery status")
@@ -71,6 +72,10 @@ def run():
         idx=vals[0].index("posted_date")
         rows=[r for r in vals[1:] if len(r)>idx and recent(r[idx],today)]
         sheet.refresh_view(sh,name,vals[0],rows)
+    from .discovery_audit import review_rows, REVIEW_HEADERS
+    review=review_rows(review_candidates,today)
+    sheet.refresh_view(sh,"Unknown Posting Date",REVIEW_HEADERS,review)
+    print(f"Unknown Posting Date: {len(review)} review candidates",flush=True)
     print(f"Posting freshness: maximum age={MAX_AGE_DAYS-1} days, available={total}, companies={len(updates)//3} (approx)",flush=True)
 
 if __name__=="__main__": run()
