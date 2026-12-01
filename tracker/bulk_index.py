@@ -2,6 +2,7 @@
 import os,re,json
 from datetime import datetime,timezone
 from urllib.parse import urlsplit,parse_qs,urlencode
+from . import posting_dates
 from . import sheet,eligibility,filters
 from .company_index import assess,search,PENDING
 from .walmart_scheduled import merge
@@ -112,9 +113,11 @@ def plan(spec,existing,cache,now,applied=()):
              "sponsorship":a["sponsorship"],"job_url":url,"source":"tavily-index","status":PENDING,
              "match_reason":"Official indexed listing; verify full requirements and live application availability",
              "first_seen":now,"last_seen":now,"missing_runs":0,"tracking_status":"New","notes":""}
+        row["posted_date"]=posting_dates.indexed(entries)
         if old:
             n,r=old; seen.add(n)
             row.update(job_key=r["job_key"],first_seen=r.get("first_seen") or now,tracking_status=r.get("tracking_status",""),notes=r.get("notes",""))
+            row["posted_date"]=posting_dates.preserve(r.get("posted_date"),row["posted_date"])
             updates.append((n,row))
         else: appends.append(row)
     return updates,appends
