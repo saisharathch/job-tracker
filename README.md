@@ -1,28 +1,217 @@
-# Chewy software engineer tracker — pilot
+# Automated Job Discovery & Application Management Platform
 
-Only Chewy is enabled. The official Technology category is crawled for requisition links, and each detail page is read for structured full job descriptions. Software Engineer titles (including senior and numbered levels) are kept; staff, principal, lead and managerial titles are excluded. Positive US location evidence is required. Explicit no-visa-sponsorship wording is excluded; silence is not evidence of sponsorship. Technologies are extracted from the JD. Each requisition ID is unique, even when titles and locations repeat.
+A Python-based, scheduled job-search platform for US software engineering opportunities. It collects employer career-board data, applies configurable eligibility rules, ranks jobs against a private skills profile, and organizes applications in Google Sheets.
 
-## 1. Preview on Windows (no Google account setup needed)
-Extract this ZIP into a new folder. Open Command Prompt in the folder containing requirements.txt.
+[![Company boards workflow](https://github.com/saisharathch/job-tracker/actions/workflows/ats.yml/badge.svg)](https://github.com/saisharathch/job-tracker/actions/workflows/ats.yml)
 
+**Stack:** Python 3.12 · GitHub Actions · Google Sheets API · Playwright · Official ATS APIs · Tavily
+
+Originally a Chewy-only pilot, this project now supports multiple employers and incremental company expansion. The spreadsheet is the current user interface; a standalone web application is a future enhancement.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A["GitHub Actions: scheduled, push, manual"] --> B["Company catalog and onboarding"]
+    B --> C["Official ATS and career pages"]
+    B --> D["Official indexed discovery via Tavily"]
+    C --> E["Eligibility, requisition identity and collection state"]
+    D --> E
+    E --> F["Company worksheets and verification"]
+    F --> G["Recruiter discovery and application synchronization"]
+    G --> H["Home and posting-date freshness"]
+    H --> I["Private resume matching"]
+    I --> J["Top Matches"]
+    J --> K["Job Insights"]
+    J --> L["Daily Job Digest"]
+    G --> M["Application Tracker, Follow-ups and Analytics"]
 ```
-py -m pip install -r requirements.txt
-py -m tracker.main --preview chewy:chewy
-py -m pytest -q
+
+The workflow uses a serialized concurrency group to reduce simultaneous spreadsheet writes. It is scheduled every six hours in UTC, supports manual dispatch, and runs on changes to tracker code, tests, requirements or the workflow on main. Actual start times depend on GitHub Actions.
+
+## Implemented features
+
+| Capability | Implementation |
+| --- | --- |
+| Employer discovery | Greenhouse, Ashby, Lever, Workday, SmartRecruiters adapter and custom career-page support; individual employer coverage varies. |
+| Indexed discovery | Walmart, Target and ten additional retail, commerce and healthcare employers through official-domain search evidence. |
+| Company expansion | Candidate Greenhouse boards are checked against employer identity and the production adapter before registration. |
+| Eligibility | Role, location, experience, seniority, sponsorship and security-related exclusion rules. |
+| Posting freshness | Available views use recorded dates aged 0–29 days; missing, invalid, future or older dates are excluded. |
+| Verification | Bounded official-page checks, structured job-description enrichment and conservative expiry handling. |
+| Resume matching | Private skill profile, estimated experience alignment, role preference and recency; ranked in Top Matches. |
+| Job insights | Extracted responsibilities, qualifications, detected skill gaps and application focus with evidence labels. |
+| Application management | Persistent application register, interview stages, dates, notes, follow-ups and company statistics. |
+| Daily digest | Rolling 24-hour discovery window, refreshed every six hours; high-match, review and unscored categories. |
+| Recruiter discovery | Public professional information and search links; no automated outreach. |
+| Reliability | Requisition-key deduplication, partial-result handling, cooldowns, persistent caches and manual-field preservation. |
+
+## Company coverage
+
+The Companies worksheet is the source of truth for registered employers and enabled status. Examples include Chewy, Stripe, Ramp, Palantir, DoorDash, Affirm, Chime, Instacart and Coupang.
+
+Indexed discovery covers Walmart, Target, Costco, Home Depot, Lowe's, Best Buy, Nordstrom, Wayfair, eBay, Etsy, CVS Health and PayPal. Indexed candidates are not equivalent to confirmed live vacancies.
+
+The expansion engine has 59 candidate employers, a registration ceiling of 85 companies, up to three candidate validation attempts per run and a seven-day retry interval for unsuccessful checks. These are configured targets, not a claim that every candidate is enabled or has open jobs. Existing disabled companies are not automatically re-enabled. The catalog prioritizes established product, retail, commerce, fintech and technology companies rather than staffing, consulting or excluded large technology employers.
+
+## Eligibility and freshness policy
+
+| Rule | Intended behavior |
+| --- | --- |
+| Geography | US-based roles, including confirmed US remote; indexed Walmart rows may retain explicitly unconfirmed location evidence pending review. |
+| Role | Frontend, backend, full-stack and related software engineering roles. |
+| Seniority | Exclude staff, principal, distinguished, fellow, lead, management and higher leadership roles. |
+| Experience | Target roles requiring at most eight years; preferred qualifications and alternative requirements are handled heuristically. |
+| Sponsorship | Exclude explicit no-sponsorship language; unknown does not mean sponsorship is offered. |
+| Clearance | Exclude detected security clearance mentions, including eligibility or willingness to obtain clearance. |
+| Security roles | Exclude security-focused titles such as Product Security, AppSec, cybersecurity, cloud security, DevSecOps and IAM; ordinary software roles mentioning secure coding are not excluded on that basis alone. |
+| Freshness | Display jobs with a valid recorded posting date less than 30 days old. |
+| Applications | Hide applied and other non-actionable tracking statuses from available views; retain history. |
+
+Date extraction accepts explicit absolute dates from structured data and indexed listing excerpts. Indexed refreshes preserve previous dates and prefer older evidence when dates conflict. Relative cached dates and search discovery timestamps are not treated as posting dates. Workday still uses startDate as a fallback, and Greenhouse currently falls back to updated_at when first_published is absent; these fields can differ from original publication dates and are known accuracy limitations.
+
+## Google Sheets workspace
+
+| Worksheet | Purpose |
+| --- | --- |
+| Home | Company directory, available/new/applied counts, recruiter counts, discovery status and navigation. |
+| Company tabs | Job records, eligibility evidence, posting dates, application links, manual tracking status and notes. |
+| Company recruiter tabs | Public recruiter information and search links. |
+| Top Matches | Ranked eligible jobs, estimated match score, matched/missing skills and verification status. |
+| Job Insights | Extractive summaries and application focus; explicitly identifies missing full JD evidence. |
+| Daily Job Digest | Newly discovered eligible jobs within the previous 24 hours (Central Time display). |
+| Today's Actions | Prioritized application actions. |
+| Applied jobs | Generated consolidated view of applied records. |
+| Application Tracker | Persistent application register; manual fields in H–L. |
+| Application Follow-ups | Due/overdue follow-ups and upcoming interviews. |
+| Application Analytics | Application status counts and company statistics. |
+| Companies / Company catalog | Employer configuration and candidate validation. |
+| Run log / Expansion log | Collection outcomes, errors, onboarding and retry details. |
+| Job verification / JD evidence cache | Verification evidence and bounded description storage. |
+| Tavily budget / index caches | Shared request accounting and incremental discovery state. |
+
+Supporting worksheets may be hidden by the optional compact navigation script. Use the Google Sheets tab menu to reveal them. Home includes links to Top Matches (K1) and Daily Job Digest (K2).
+
+### Daily usage
+
+1. Check Home and Run log after the scheduled run; a successful workflow does not establish complete coverage.
+2. Open Daily Job Digest for new opportunities and Top Matches for prioritization.
+3. Review Job Insights and the official job description before applying.
+4. Set tracking_status in the relevant company worksheet to Applied, Interview, Offer, Rejected, Accepted or Withdrawn as appropriate. Keep notes there.
+5. In Application Tracker, enter the actual application date, interview stage, next interview date, follow-up date and application notes (columns H–L).
+6. Review Application Follow-ups and Application Analytics. Follow-up suggestions appear after seven days for applied jobs with a known application date and no scheduled follow-up.
+
+Do not edit generated views as a substitute for updating the source company row. Existing application dates are not invented during import. Deduplication uses requisition keys and, for application suppression, normalized exact URLs; similar titles alone do not establish duplicates.
+
+## Resume matching
+
+The ranking engine uses the configured skills profile and detected technology terms, with aliases for common technology names. Scoring weights are 40 for skills, 25 for available indexed experience estimates, 20 for role alignment and 10 for recency. Scores are normalized across available components; domain scoring is not implemented. Jobs with insufficient skill evidence remain unscored. Active jobs are ranked ahead of pending-verification candidates.
+
+A score is an estimated compatibility indicator, not an interview probability or proof that a candidate meets every requirement. A score of 80 or higher is labeled High match in the digest.
+
+## Setup
+
+Existing deployments do not need a new spreadsheet or a repository reset.
+
+### 1. Google Sheets and credentials
+
+For a new deployment, create a spreadsheet, enable the Google Sheets API in a Google Cloud project, configure a service account and share the spreadsheet with its service-account email as Editor. Create a JSON key only if allowed by your security policy. Keep the spreadsheet and credentials private.
+
+### 2. GitHub Actions secrets
+
+In repository Settings → Secrets and variables → Actions, configure the following repository secrets.
+
+| Secret | Purpose |
+| --- | --- |
+| SHEET_ID | Spreadsheet ID from its URL. |
+| GOOGLE_CREDENTIALS | Service-account JSON credentials. |
+| TAVILY_API_KEY | Optional indexed discovery and recruiter search; needed for those live search features. |
+| RESUME_SKILLS | Optional comma-separated technical skills, for example Java,React,Python. |
+| RESUME_YEARS | Optional numeric experience, for example 6. |
+| RESUME_ROLES | Optional comma-separated role preferences, for example Backend,Frontend,Full-stack. |
+
+Never commit service-account keys, API keys, resume documents, personal contact information or spreadsheet data exports to a public repository. The resume secrets contain private matching configuration, not a full resume. Secret edits are picked up by the next run; they do not by themselves trigger the workflow.
+
+### 3. Run and validate
+
+Open [GitHub Actions](https://github.com/saisharathch/job-tracker/actions) and select **Company boards (ATS + custom pages)**. Use Run workflow for initial setup if required, or allow the existing schedule to run. Verify the generated worksheets and repeat a collection to check that requisition IDs and manual fields are preserved.
+
+Optional: install the bound navigation script in [apps_script/Code.gs](apps_script/Code.gs) through Google Sheets Extensions → Apps Script. It enables company navigation checkboxes and compact mode. The currently installed script may hide newer tabs when compacting; reveal them from the Sheets tab menu.
+
+### 4. Developer validation (optional)
+
+```bash
+python -m pip install -r requirements.txt
+python -m playwright install chromium
+python -m unittest discover -s tests
+python -m tracker.main --preview chewy:chewy
 ```
 
-Preview prints fetched/matched counts and matching titles. If the site blocks requests, changes markup, requires JavaScript, or lacks complete structured descriptions, the fetch can fail. Do not interpret errors as zero vacancies. Direct HTTP access was not available in the build environment; the adapter was tested with synthetic HTML, not live Python requests.
+Preview does not require Google Sheets credentials. Full scheduled execution does. The workflow runs selected regression suites; not every test file is currently wired into CI. Live availability and site behavior cannot be guaranteed by synthetic tests.
 
-## 2. Connect Google Sheets
-1. Create a blank Google Sheet and copy its ID from the URL between `/d/` and `/edit`.
-2. In Google Cloud Console, create a project, enable Google Sheets API, and create a service account. Create a JSON key if allowed by your organization.
-3. Share the blank sheet with the service account's client_email as Editor.
-4. Create a private GitHub repository and upload the **contents** of this folder, including `.github/workflows/ats.yml`. Never upload the JSON key.
-5. In repository Settings > Secrets and variables > Actions, create `SHEET_ID` and `GOOGLE_CREDENTIALS` (the full JSON key contents).
-6. In Actions, run **Company boards (ATS + custom pages)** manually. It creates Jobs, Companies and Run log tabs. Scheduled runs are configured every six hours; actual timing depends on GitHub.
-7. Run twice, confirm the same requisition IDs are not appended again, and confirm your manual tracking_status and notes remain unchanged.
+## Scheduling, resource limits and safety
 
-No Apify account is required. Aggregator automation is disabled. The pilot deliberately does not automatically close missing company jobs until live crawl completeness is validated; check the official link for availability. The underlying project retains other adapters for later expansion. The category crawl may miss jobs classified elsewhere. The first successful live preview and Sheets run are required before calling this deployed or expanding the pilot.
+| Setting | Current configuration |
+| --- | --- |
+| Scheduled collection | Every six hours (UTC cron: 0 */6 * * *) |
+| Workflow timeout | 30 minutes |
+| Tavily allowance | 600 reserved search requests per UTC month, shared across indexed discovery and recruiter search |
+| Official-page verification | Up to 12 selected jobs, 2 per host and 24 HTTP requests per run |
+| Verification recheck | Typically 7 days on successful descriptions, 2 days on temporary failures |
+| Expansion | Up to 3 candidate boards per run; ceiling of 85 registered companies |
 
-### Pilot v2
-Use a fresh Google spreadsheet (new sponsorship column). US-confirmed locations only, including US remote; unknown remote locations are not imported. Explicit no-sponsorship descriptions are excluded; silence is Not specified, not proof of eligibility.
+The Tavily allowance is local accounting, not a reading of provider credits or billing. Failed requests may consume reservations. Additional direct ATS onboarding does not require Tavily searches. The project respects configured request caps and cooldowns; it does not attempt to bypass blocked access. Aggregator automation is disabled and no Apify account is required.
+
+## Troubleshooting and known limitations
+
+| Symptom | Explanation / action |
+| --- | --- |
+| Company shows zero available jobs | Review discovery status, Run log and posting-date evidence; missing dates and eligibility restrictions can hide candidates. |
+| Chewy pagination repeats or a JD is missing | Partial usable results are retained; no complete-board closure is inferred. If no usable data is returned, an error can still occur. |
+| Walmart cooldown or HTTP 429 | Requests are deferred; do not reset cooldowns to force access. |
+| Pending verification | Indexed evidence is incomplete; open the employer's official link and confirm application availability, location and requirements. |
+| Home header mismatch | Preserve the expected A–J headers and Top Matches in K1; avoid renaming generated headers. |
+| Blank resume scores | Verify RESUME_SKILLS configuration and available job technology evidence. |
+| Missing Job Insights | Check the workflow step outcome; it currently depends on overall success. |
+| Workflow failure | Inspect the actual failing step and Run log. A partial company failure can still produce a failed run after valid records have been published. |
+| Missing worksheet | Confirm its generation step succeeded and check hidden tabs. |
+
+Career sites may change markup, require JavaScript, block requests or omit structured descriptions. Indexed snippets can be incomplete or stale, and eligibility heuristics can misclassify requirements. A valid posting date or structured description does not guarantee that applications are accepted. Closure is conservative and depends on source completeness or explicit expiration evidence. Always confirm details on official employer pages.
+
+The tracker does not apply to jobs, send recruiter messages, send email reminders or guarantee sponsorship. Application follow-ups and the digest are spreadsheet-based. The current public repository contains code, not private application data.
+
+## Roadmap
+
+- Improve original posting-date provenance, including removal of unreliable update-date fallbacks and better Workday date evidence.
+- Improve experience requirement parsing, location confirmation and cached-index verification.
+- Validate matching scores and application statistics against real records.
+- Optimize request pacing, spreadsheet calls and workflow runtime as employer coverage increases.
+- Complete regression coverage for newer modules and improve partial-failure reporting.
+- Proposed website: React and TypeScript frontend, FastAPI backend, authenticated access to private job and application data, responsive dashboard, light/dark themes and optional database migration. **Not implemented or deployed.**
+- Optional explicitly authorized daily notifications and richer application analytics.
+
+## Repository structure
+
+```text
+.github/workflows/ats.yml     Scheduled orchestration
+tracker/main.py               Official board collection
+tracker/adapters.py           ATS adapters
+tracker/chewy.py              Chewy career-page adapter
+tracker/workday.py            Workday adapter
+tracker/expansion.py          Employer onboarding
+tracker/eligibility.py        Eligibility rules
+tracker/posting_dates.py      Date extraction
+tracker/posting_freshness.py  Available-view freshness
+tracker/verify_jobs.py        Official-page verification
+tracker/top_matches.py        Resume ranking
+tracker/job_insights.py       Description insights
+tracker/application_management.py
+tracker/daily_digest.py
+tracker/sheet.py              Spreadsheet persistence and views
+apps_script/Code.gs           Optional spreadsheet navigation
+tests/                        Regression tests
+```
+
+## Project status
+
+The platform has progressed beyond the original pilot and has completed scheduled runs. Employer coverage, date accuracy and live data completeness remain dependent on source availability. Review the workflow logs and spreadsheet evidence before treating a result as verified.
