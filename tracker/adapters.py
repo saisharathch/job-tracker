@@ -89,7 +89,7 @@ def fetch_greenhouse(token, company):
         loc = (j.get("location") or {}).get("name", "")
         dept = ", ".join(d.get("name", "") for d in j.get("departments", []) or [])
         jobs.append(Job("greenhouse", token, company, str(j["id"]), j.get("title", ""), loc, dept,
-                        find_salary(desc), _date(j.get("first_published") or j.get("updated_at")),
+                        find_salary(desc), _date(j.get("first_published")),
                         j.get("absolute_url", ""), desc, "remote" in loc.lower()))
     return jobs
 
