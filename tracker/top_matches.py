@@ -8,7 +8,14 @@ def tokens(s):
 ALIASES={"javascript":{"js","javascript"},"typescript":{"ts","typescript"},"react":{"reactjs","react.js","react"},"node.js":{"node","nodejs","node.js"},"spring":{"spring boot","spring"},"sql/db":{"sql","postgresql","postgres","mysql","mongodb","redis","sql/db"},"html/css":{"html","css","html/css"},".net/c#":{".net","c#",".net/c#"},"ruby/rails":{"ruby","rails","ruby/rails"}}
 def skill_match(stack,skills):
     required=tokens(stack)
-    matched={x for x in required if ALIASES.get(x,{x}) & skills}
+    # Normalize equivalent technology names on both sides.
+    def canonical(value):
+        for name in ("javascript","typescript","react","node.js","spring"):
+            if value in ALIASES[name]:
+                return name
+        return value
+    normalized={canonical(x) for x in skills}
+    matched={x for x in required if canonical(x) in normalized or ALIASES.get(x,{x}) & skills}
     return (round(100*len(matched)/len(required)) if required and skills else None,matched,required-matched if skills else set())
 def rank(row,today,skills,years=None,roles=(),domains=()):
     if not posting_freshness.available(row,today) or eligibility.stored_reason(row): return None
