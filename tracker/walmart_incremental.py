@@ -133,11 +133,8 @@ def collect(token, state, get=request, now=None, page_budget=PAGE_BUDGET, detail
                 else:
                     if country.upper()=="US":
                         loc+=", United States"
-                    posted=str(info.get("startDate") or "")[:10]
-                    try:
-                        datetime.strptime(posted,"%Y-%m-%d")
-                    except ValueError:
-                        posted=""
+                    from .posting_dates import workday_date
+                    posted=workday_date(info,entry)
                     job=Job("workday",workday.token_for(token),"Walmart",jid,info.get("title") or entry.get("title",""),
                             loc,"",find_salary(desc),posted,root+"/"+site+path,desc,
                             "remote" in (loc+" "+str(info.get("remoteType",""))).lower())
