@@ -9,6 +9,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from .matcher import find_salary
+from .posting_dates import exact, indexed
 
 _session = requests.Session()
 _session.headers["User-Agent"] = "job-tracker/1.0 (personal job search automation)"
@@ -84,12 +85,18 @@ def _date(value) -> str:
 def fetch_greenhouse(token, company):
     data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs", content="true")
     jobs = []
-    for j in data.get("jobs", []):
+    entries = data["jobs"]
+    reported = (data.get("meta") or {}).get("total")
+    if reported is not None and int(reported) != len(entries):
+        raise ValueError(f"Incomplete Greenhouse board: {len(entries)} of {reported} listings")
+    if len({str(j["id"]) for j in entries}) != len(entries):
+        raise ValueError("Duplicate Greenhouse listing IDs; completeness unconfirmed")
+    for j in entries:
         desc = clean_html(j.get("content"))
         loc = (j.get("location") or {}).get("name", "")
         dept = ", ".join(d.get("name", "") for d in j.get("departments", []) or [])
         jobs.append(Job("greenhouse", token, company, str(j["id"]), j.get("title", ""), loc, dept,
-                        find_salary(desc), _date(j.get("first_published")),
+                        find_salary(desc), exact(j.get("first_published")) or indexed([{"content": desc}]),
                         j.get("absolute_url", ""), desc, "remote" in loc.lower()))
     return jobs
 
