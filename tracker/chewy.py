@@ -81,9 +81,16 @@ def fetch():
     found = {}
     browser_mode = False
     total = None
+    partial = False
     for offset in range(0, 200, 10):
         list_url = URL if offset == 0 else URL.rstrip('/') + f'?from={offset}&s=1'
-        html = browser_get(list_url) if browser_mode else checked_get(list_url)
+        try:
+            html = browser_get(list_url) if browser_mode else checked_get(list_url)
+        except Exception as exc:
+            if not found: raise
+            print(f'Chewy pagination deferred at offset {offset}: {type(exc).__name__}', flush=True)
+            partial = True
+            break
         page = links(html)
         if not page and offset == 0:
             browser_mode = True
@@ -95,11 +102,15 @@ def fetch():
             if hits == 0:
                 if offset >= total and len(found) >= total:
                     break
-                raise ValueError(f'Chewy returned an empty page before all {total} jobs were collected')
+                if not found:
+                    raise ValueError(f'Chewy returned an empty page before all {total} jobs were collected')
+                partial = True
+                break
         fresh = set(page) - set(found)
         if not fresh:
             if total is not None and len(found) < total:
-                raise ValueError(f'Chewy pagination repeated before collecting all {total} jobs')
+                partial = True
+                print(f'Chewy pagination repeated: retaining {len(found)} of {total} listing links', flush=True)
             break
         found.update(page)
         if total is not None and len(found) >= total:
@@ -107,9 +118,11 @@ def fetch():
         if total is None and len(page) < 10:
             break
     else:
-        raise ValueError('pagination safety limit reached')
+        partial = True
+        print('Chewy pagination safety limit reached; retaining partial results', flush=True)
     if total is not None and len(found) < total:
-        raise ValueError(f'Incomplete Chewy collection: {len(found)} of {total} jobs')
+        partial = True
+        print(f'Chewy partial collection: {len(found)} of {total} jobs; no closure inferred', flush=True)
     if total == 0 and not found:
         return []
     if not found:
@@ -137,6 +150,6 @@ def fetch():
             print(f'Chewy detail deferred: {jid}: {type(exc).__name__}', flush=True)
     if deferred:
         print(f'Chewy partial details: {len(jobs)} parsed, {len(deferred)} deferred; IDs: {", ".join(deferred)}', flush=True)
-    if deferred and not jobs:
+    if (deferred or partial) and not jobs:
         raise ValueError('Chewy: all available details failed or were incomplete')
     return jobs
