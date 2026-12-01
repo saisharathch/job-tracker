@@ -5,6 +5,7 @@
     python -m tracker.main --preview greenhouse:stripe   # no Sheets, just print matches
 """
 import argparse
+import time
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -96,6 +97,7 @@ def fetch_company(c):
 
 
 def run(only="all"):
+    started = time.monotonic()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
     legacy_ws, companies_ws, log_ws = sheet.ensure_tabs(sh)
@@ -119,21 +121,27 @@ def run(only="all"):
         from . import walmart_incremental
         walmart = next((c for c in companies if c["company"].casefold()=="walmart" and c["ats_type"]=="workday"), None)
         if walmart:
-            ws, state, old_count = walmart_incremental.load(sh)
-            from .walmart_promotion import candidate_ids, verified_rows
-            priority = candidate_ids(sh)
-            fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state, priority_ids=priority)
-            reviewed = verified_rows(sh, walmart["board_token"])
-            fetched.extend(reviewed)
-            print("Walmart verification:", len(priority), "indexed priorities;", len(reviewed), "reviewed records", flush=True)
-            from . import walmart_official
-            official_jobs, official_stats = walmart_official.collect(walmart["board_token"], state)
-            print("Walmart official careers:", official_stats, flush=True)
-            fetched = list({j.key:j for j in official_jobs + fetched}.values())
-            validated[walmart["company"]] = fetched
-            workday_validated[walmart["company"]] = fetched
-            checkpoint = (ws, state, old_count)
-            print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
+            try:
+                ws, state, old_count = walmart_incremental.load(sh)
+                from .walmart_promotion import candidate_ids, verified_rows
+                priority = candidate_ids(sh)
+                fetched, walmart_stats = walmart_incremental.collect(walmart["board_token"], state, priority_ids=priority)
+                reviewed = verified_rows(sh, walmart["board_token"])
+                fetched.extend(reviewed)
+                print("Walmart verification:", len(priority), "indexed priorities;", len(reviewed), "reviewed records", flush=True)
+                from . import walmart_official
+                official_jobs, official_stats = walmart_official.collect(walmart["board_token"], state)
+                print("Walmart official careers:", official_stats, flush=True)
+                fetched = list({j.key:j for j in official_jobs + fetched}.values())
+                validated[walmart["company"]] = fetched
+                workday_validated[walmart["company"]] = fetched
+                checkpoint = (ws, state, old_count)
+                print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
+            except Exception as exc:
+                errors.append(f"Walmart collection: {exc}")
+                # Prevent generic fallback or closure after incomplete collection.
+                validated[walmart["company"]] = []
+                workday_validated[walmart["company"]] = []
         # Indexed employers are refreshed by the dedicated scheduled index step.
         for c in companies:
             if c["ats_type"]=="indexed":
@@ -189,6 +197,7 @@ def run(only="all"):
     print(f"fetched={len(all_jobs)} matched={len(current)} excluded={ex} dups={dups} {stats} errors={len(errors)}")
     for e in errors:
         print("  !", e)
+    print(f"Collection runtime: {time.monotonic()-started:.1f}s; company errors={len(errors)}", flush=True)
     if errors or not fetched_ok:
         raise RuntimeError("Company fetch failed or no enabled company row; check Run log")
 
