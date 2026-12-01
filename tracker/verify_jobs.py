@@ -87,10 +87,9 @@ def assess_page(row,html,now):
            "experience_required":enrich.experience(raw),"sponsorship":filters.sponsorship_status(raw),
            "resume_skill_match_pct":score,"missing_resume_skills":missing,
            "match_reason":"Official structured description; live application not confirmed; "+m["match_reason"]}
-    posted=str(p.get("datePosted") or "")[:10]
-    try:
-        if date.fromisoformat(posted)<=now.date(): patch["posted_date"]=posted
-    except ValueError: pass
+    from .posting_dates import exact,preserve
+    posted=exact(p.get("datePosted"),now.date())
+    if posted: patch["posted_date"]=preserve(row.get("posted_date"),posted,now.date())
     salary=custom._salary(p,raw)
     if salary: patch["salary"]=salary
     return "Description verified; availability unconfirmed",patch,raw[:12000]
