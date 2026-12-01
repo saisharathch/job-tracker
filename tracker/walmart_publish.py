@@ -1,5 +1,6 @@
 """Publish indexed candidates without claiming live verification."""
 import re
+from . import posting_dates
 from . import sheet, workday, eligibility, filters
 from .walmart_phase2 import ROLE, NON_TARGET, evaluate, canonical
 
@@ -46,10 +47,12 @@ def plan(existing, cache, token, now, applied_ids=()):
              "sponsorship":c["sponsorship"],"job_url":url,"source":"tavily-index",
              "status":PENDING,"match_reason":"Indexed evidence only; check official posting, location, experience and sponsorship before applying",
              "first_seen":now,"last_seen":now,"missing_runs":0,"tracking_status":"New","notes":""}
+        row["posted_date"]=posting_dates.indexed(v[2])
         if old:
             n,prior=old
             row.update(job_key=prior["job_key"],first_seen=prior.get("first_seen") or now,
                        tracking_status=prior.get("tracking_status",""),notes=prior.get("notes",""))
+            row["posted_date"]=posting_dates.preserve(prior.get("posted_date"),row["posted_date"])
             updates.append((n,row))
         else:
             appends.append(row)
