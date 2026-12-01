@@ -30,32 +30,42 @@ def to_row(job, match):
     }
 
 
-def match_all(jobs, rejected=None):
+def match_all(jobs, rejected=None, audit=None):
     from .eligibility import reason
     """Returns ({key: row}, {"non_us": n, "no_sponsorship": n})."""
     out, ex = {}, {"non_us": 0, "no_sponsorship": 0}
     for j in jobs:
+        def record(message):
+            if audit is not None: audit[j.key] = message
         exclusion = reason(j.title, j.description)
         if exclusion:
+            record(exclusion)
             if rejected is not None:
                 rejected[j.key] = exclusion
             continue
         if config.US_ONLY and not filters.location_ok(j.location):
+            record("Non-US or unconfirmed US location")
             ex["non_us"] += 1
             continue
         if config.US_ONLY and not filters.confirmed_us(j.location):
+            record("Unconfirmed US location")
             ex["non_us"] += 1
             continue
         if chewy.EXCLUDE.search(j.title):
+            record("Excluded title")
             continue
         if not (chewy.title_ok(j.title) or re.search(r"\b(?:software developer|(?:front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api)\s+(?:engineer|developer)|sde|swe)\b", j.title, re.I)):
+            record("Unrelated job title")
             continue
         if not j.description.strip():
+            record("Missing full description")
             continue
         m = matcher.classify(j.title, j.description)
         if not m:
+            record("Role classifier did not match")
             continue
         if config.EXCLUDE_NO_SPONSORSHIP and filters.no_sponsorship(j.description):
+            record("Explicit no sponsorship")
             ex["no_sponsorship"] += 1
             continue
         out[j.key] = to_row(j, m)
@@ -177,7 +187,8 @@ def run(only="all"):
         errors += agg_errors
 
     rejected = {}
-    current, ex = match_all(all_jobs, rejected)
+    audit_reasons = {}
+    current, ex = match_all(all_jobs, rejected, audit_reasons)
     print("Eligibility excluded:", len(rejected), flush=True)
     if walmart_stats is not None:
         subset = [j for j in all_jobs if j.company.casefold()=="walmart"]
@@ -185,6 +196,9 @@ def run(only="all"):
         print("Walmart final filters:", excluded, "details evaluated:", len(subset), "matched:", len(wm), "other excluded:", len(subset)-len(wm)-sum(excluded.values()), flush=True)
     dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
     stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs}, rejected=rejected)
+
+    from .discovery_audit import publish_collection
+    publish_collection(sh, companies, all_jobs, current, audit_reasons, complete, errors, now)
 
     from .job_insights import capture
     capture(sh, all_jobs, current, now)
