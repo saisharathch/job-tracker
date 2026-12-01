@@ -7,6 +7,7 @@ from email.utils import parsedate_to_datetime
 import requests
 from .adapters import Job, clean_html, _session
 from .matcher import find_salary
+from .posting_dates import workday_date
 
 HOST = re.compile(r"([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com", re.I)
 SITE = re.compile(r"[A-Za-z0-9_-]+")
@@ -111,11 +112,7 @@ def fetch(token, company, request=request_json):
             continue
         if country.upper() == "US":
             location += ", United States"
-        posted = str(info.get("startDate") or "")[:10]
-        try:
-            date.fromisoformat(posted)
-        except ValueError:
-            posted = ""
+        posted = workday_date(info,entry)
         remote = "remote" in (str(info.get("remoteType",""))+" "+location).lower()
         jobs[jid] = Job("workday", token_for(token), company, jid, info.get("title") or title,
                         location, "", find_salary(desc), posted, root+"/"+site+path, desc, remote)
