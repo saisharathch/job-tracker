@@ -1,0 +1,32 @@
+name: Supabase shadow sync
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Company boards (ATS + custom pages)"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: supabase-shadow-sync
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt 'psycopg[binary]>=3.2,<4'
+      - name: Import and validate Sheets snapshots
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+        run: python -m database.migrate
