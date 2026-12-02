@@ -15,6 +15,55 @@ def connect():
         raise ValueError("TLS required")
     return psycopg.connect(url,sslmode=mode,connect_timeout=15)
 
+def diagnose_connection():
+    """Compare only non-secret connection metadata and report fixed labels."""
+    import socket
+    from psycopg.conninfo import conninfo_to_dict
+    from urllib.parse import urlsplit
+    expected_host="aws-1-us-west-2.pooler.supabase.com"
+    expected_user="postgres.qyptshdvfhmbrzdqpdax"
+    url=os.environ.get("DATABASE_URL","")
+    if not url:
+        print("DATABASE_URL is missing.",flush=True)
+        raise ValueError("Missing database configuration")
+    try:
+        parts=urlsplit(url)
+        config=conninfo_to_dict(url)
+        host=config.get("host","")
+        port=int(config.get("port","5432"))
+    except Exception:
+        print("URI parsing failed: check password encoding and URI syntax.",flush=True)
+        raise ValueError("Invalid database configuration") from None
+    checks=[
+        ("URI scheme",parts.scheme in ("postgresql","postgres")),
+        ("Hostname matches Supabase screenshot",host==expected_host),
+        ("Username matches Supabase screenshot",config.get("user")==expected_user),
+        ("Session pooler port",port==5432),
+        ("Database name",config.get("dbname")=="postgres"),
+        ("Password present",bool(config.get("password"))),
+        ("No password placeholder",config.get("password") not in ("YOUR_PASSWORD","[YOUR-PASSWORD]","YOUR-PASSWORD","[YOUR_PASSWORD]")),
+        ("No surrounding whitespace",url==url.strip()),
+        ("No host address override",not config.get("hostaddr")),
+    ]
+    for label,ok in checks:
+        print(f"{label}: {'PASS' if ok else 'FAIL'}",flush=True)
+    try:
+        socket.getaddrinfo(expected_host,5432,socket.AF_INET,socket.SOCK_STREAM)
+        print("Expected Supabase hostname IPv4 DNS: PASS",flush=True)
+    except OSError:
+        print("Expected Supabase hostname IPv4 DNS: FAIL",flush=True)
+        raise ValueError("Expected hostname DNS failure") from None
+    if not all(ok for _,ok in checks):
+        raise ValueError("Connection metadata mismatch")
+    try:
+        with socket.create_connection((expected_host,5432),timeout=10):
+            pass
+        print("Pooler TCP port 5432: PASS",flush=True)
+    except OSError:
+        print("Pooler TCP port 5432: FAIL",flush=True)
+        raise ValueError("Pooler TCP connectivity failure") from None
+    print("Testing PostgreSQL TLS and authentication...",flush=True)
+
 def connection_hint(exc):
     # Classify locally; never emit raw exception text, hostname, user or URI.
     message=str(exc).casefold()
@@ -63,6 +112,7 @@ def collect(sh):
 def sync():
     from psycopg.types.json import Jsonb
     print("Checking PostgreSQL connectivity...",flush=True)
+    diagnose_connection()
     with connect() as probe:
         with probe.cursor() as cur:
             cur.execute("select 1")
