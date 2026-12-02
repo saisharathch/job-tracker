@@ -15,6 +15,25 @@ def connect():
         raise ValueError("TLS required")
     return psycopg.connect(url,sslmode=mode,connect_timeout=15)
 
+def connection_hint(exc):
+    # Classify locally; never emit raw exception text, hostname, user or URI.
+    message=str(exc).casefold()
+    if "password authentication failed" in message or "invalid password" in message:
+        return "Authentication failed: verify database password and URL encoding."
+    if "tenant or user not found" in message or "tenant not found" in message:
+        return "Pooler identity not found: recopy the Session pooler URI, including the project-specific username."
+    if "could not translate host name" in message or "name or service not known" in message or "getaddrinfo" in message:
+        return "DNS lookup failed: verify the Session pooler hostname."
+    if "network is unreachable" in message or "no route to host" in message:
+        return "Network unreachable: use the IPv4-compatible Session pooler rather than the direct database host."
+    if "timeout" in message or "timed out" in message or "connection refused" in message:
+        return "Connection timed out or refused: verify project is active, pooler host and port, and network restrictions."
+    if "ssl" in message or "certificate" in message or "tls" in message:
+        return "TLS connection failed: check SSL configuration."
+    if "invalid uri" in message or "invalid percent" in message or "invalid connection option" in message or "invalid integer value" in message:
+        return "Invalid database URI: recopy the URI and percent-encode special characters in the password."
+    return "Database operation failed; verify pooler URI, project health and password."
+
 def digest(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
@@ -43,9 +62,16 @@ def collect(sh):
 
 def sync():
     from psycopg.types.json import Jsonb
+    print("Checking PostgreSQL connectivity...",flush=True)
+    with connect() as probe:
+        with probe.cursor() as cur:
+            cur.execute("select 1")
+            cur.fetchone()
+    print("PostgreSQL connection verified; reading Google Sheets...",flush=True)
     snapshots,jobs,apps=collect(sheet.connect())
     size=sum(len(json.dumps(v,ensure_ascii=False).encode()) for v in snapshots.values())+sum(len(json.dumps(v,ensure_ascii=False).encode()) for v in jobs.values())+sum(len(json.dumps(v,ensure_ascii=False).encode()) for v in apps.values())
     if size>LIMIT:raise ValueError("Shadow payload exceeds storage guard")
+    print("Source collected; starting transactional import...",flush=True)
     with connect() as conn:
         with conn.cursor() as cur:
             cur.execute("select pg_advisory_xact_lock(738412)")
@@ -74,4 +100,6 @@ if __name__=="__main__":
     except Exception as exc:
         # Never print connection strings or private row content.
         print("Shadow sync failed:",type(exc).__name__)
+        if type(exc).__name__ in ("OperationalError","ProgrammingError","InterfaceError"):
+            print(connection_hint(exc))
         raise SystemExit(1)
