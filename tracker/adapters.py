@@ -138,11 +138,16 @@ def fetch_lever(token, company):
 def fetch_smartrecruiters(token, company):
     base = f"https://api.smartrecruiters.com/v1/companies/{token}/postings"
     jobs, offset = [], 0
+    seen = set()
     while True:
         data = _get_json(base, limit=100, offset=offset)
         entries = data["content"]
         total = int(data["totalFound"])
         for j in entries:
+            jid = str(j["id"])
+            if jid in seen:
+                raise ValueError("Repeated SmartRecruiters listing; incomplete pagination")
+            seen.add(jid)
             loc = j.get("location") or {}
             if str(loc.get("country", "")).upper() != "US":
                 continue
