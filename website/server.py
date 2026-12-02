@@ -43,6 +43,23 @@ def db_connect():
     from database.migrate import connect
     return connect()
 
+def session_failure(exc):
+    # Fixed diagnostic labels only; never log raw exceptions or credentials.
+    import logging
+    from database.migrate import connection_hint
+    if not os.getenv("DATABASE_URL"):
+        reason="DATABASE_URL is missing from Render"
+    elif getattr(exc,"sqlstate",None)=="42P01":
+        reason="Session table is missing"
+    elif getattr(exc,"sqlstate",None)=="42501":
+        reason="Database permission denied"
+    elif isinstance(exc,ValueError):
+        reason="Database connection configuration invalid"
+    else:
+        reason=connection_hint(exc)
+    logging.getLogger("uvicorn.error").error("Session database failure: %s (%s)",reason,type(exc).__name__)
+    return HTTPException(503,"Session service temporarily unavailable")
+
 def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -64,8 +81,8 @@ def authorized(request:Request, credentials: HTTPAuthorizationCredentials = Depe
     try:
         with db_connect() as conn:
             row=conn.execute("select email from tracker_private.sessions where token_hash=%s and expires_at>now()",(token_hash(token),)).fetchone()
-    except Exception:
-        raise HTTPException(503,"Session service temporarily unavailable")
+    except Exception as exc:
+        raise session_failure(exc) from None
     if not row:raise HTTPException(401,"Session expired")
     allowed={x.strip().casefold() for x in os.getenv("ALLOWED_EMAILS","").split(",") if x.strip()}
     if not os.getenv("GOOGLE_CLIENT_ID") or row[0].casefold() not in allowed:
@@ -86,8 +103,8 @@ def login_session(body:LoginBody,request:Request,response:Response):
             if previous and len(previous)<=128:
                 conn.execute("delete from tracker_private.sessions where token_hash=%s",(token_hash(previous),))
             conn.execute("insert into tracker_private.sessions(token_hash,email,expires_at) values(%s,%s,now()+interval '7 days')",(token_hash(token),email))
-    except Exception:
-        raise HTTPException(503,"Session service temporarily unavailable")
+    except Exception as exc:
+        raise session_failure(exc) from None
     response.set_cookie(COOKIE,token,max_age=SESSION_SECONDS,secure=True,httponly=True,samesite="strict",path="/")
     response.headers["Cache-Control"]="private, no-store"
     return {"email":email}
