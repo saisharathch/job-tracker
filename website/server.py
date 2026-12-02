@@ -276,6 +276,28 @@ def company_rows(sh):
             result.extend((name,n,dict(zip(vals[0],row))) for n,row in enumerate(vals[1:],2) if row)
     return result
 
+def mirror_company_rows():
+    """Read a complete recent snapshot, otherwise fall back to Sheets."""
+    if not os.getenv("DATABASE_URL") or time.monotonic()<_mirror_disabled_until:
+        return None
+    try:
+        import json
+        with db_connect() as conn:
+            records=conn.execute("""select sheet_name,headers,rows from tracker_private.snapshots
+                where imported_at>now()-interval '8 hours'
+                and exists(select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')
+                and (sheet_name='Companies' or headers=%s::jsonb)""",
+                (json.dumps(sheet.COMPANY_JOB_HEADERS),)).fetchall()
+        tabs={name:(headers,rows) for name,headers,rows in records}
+        if "Companies" not in tabs:return None
+        _,companies=tabs["Companies"]
+        names=list(dict.fromkeys(r[0].strip() for r in companies if r and r[0].strip() and (len(r)<5 or r[4].strip().upper()!="FALSE")))
+        if not names or any(n not in tabs or tabs[n][0]!=sheet.COMPANY_JOB_HEADERS for n in names):
+            return None
+        return [(n,i,dict(zip(tabs[n][0],row))) for n in names for i,row in enumerate(tabs[n][1],2) if any(row)]
+    except Exception:
+        return None
+
 def browse_rows(rows,today,saved=False):
     output=[]; seen=set()
     for _,_,row in rows:
@@ -295,10 +317,13 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
         cached=_cache.get(cachekey)
         if cached and time.monotonic()-cached[0]<120:return cached[1]
         try:
-            rows=browse_rows(company_rows(sheet.connect()),datetime.now(timezone.utc).date(),saved)
+            raw=mirror_company_rows() if not saved else None
+            source="postgresql" if raw is not None else "sheets"
+            if raw is None:raw=company_rows(sheet.connect())
+            rows=browse_rows(raw,datetime.now(timezone.utc).date(),saved)
         except Exception:
             raise HTTPException(503,"Job data temporarily unavailable")
-        result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat()}
+        result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         _cache[cachekey]=(time.monotonic(),result)
         return result
 
