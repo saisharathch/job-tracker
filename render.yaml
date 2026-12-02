@@ -2,6 +2,7 @@ services:
   - type: web
     name: private-job-tracker
     runtime: python
+    plan: free
     buildCommand: pip install -r website/requirements.txt && python -m unittest discover -s website/tests -v && cd website/frontend && npm install && npm run build
     startCommand: uvicorn website.server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
