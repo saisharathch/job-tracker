@@ -158,6 +158,51 @@ def logout_session(request:Request,response:Response):
 
 _mirror_disabled_until=0.0
 
+@contextmanager
+def synchronized_write():
+    """Serialize website writes against the scheduled mirror import."""
+    if not os.getenv("DATABASE_URL"):
+        yield None
+        return
+    with db_connect() as conn:
+        conn.execute("select pg_advisory_xact_lock(738412)")
+        yield conn
+
+def invalidate_mirror(conn):
+    # Retain all data but expire snapshots durably before changing Sheets.
+    # Commit the invalidation using a separate connection while holding the lock.
+    global _mirror_disabled_until
+    _cache.clear()
+    _mirror_disabled_until=time.monotonic()+8*3600
+    if conn is not None:
+        with db_connect() as marker:
+            marker.execute("update tracker_private.snapshots set imported_at='epoch'")
+
+def refresh_edited_snapshot(conn,name,values):
+    if conn is None:return
+    from database.migrate import digest
+    from psycopg.types.json import Jsonb
+    headers,rows=values[0],values[1:]
+    conn.execute("""insert into tracker_private.snapshots(sheet_name,headers,rows,row_count,digest)
+        values(%s,%s,%s,%s,%s) on conflict(sheet_name) do update set
+        headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,
+        digest=excluded.digest,imported_at=now()""",
+        (name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows])))
+    if headers==sheet.COMPANY_JOB_HEADERS:
+        for raw in rows:
+            row=dict(zip(headers,raw))
+            if row.get("job_key"):
+                conn.execute("""insert into tracker_private.jobs(company,job_key,payload)
+                    values(%s,%s,%s) on conflict(company,job_key) do update
+                    set payload=excluded.payload,imported_at=now()""",(name,row["job_key"],Jsonb(row)))
+    elif name=="Application Tracker" and headers==am.HEADERS:
+        for raw in rows:
+            row=dict(zip(headers,raw))
+            if row.get("job_key"):
+                conn.execute("""insert into tracker_private.applications(job_key,payload)
+                    values(%s,%s) on conflict(job_key) do update
+                    set payload=excluded.payload,imported_at=now()""",(row["job_key"],Jsonb(row)))
+
 def snapshot_values(name):
     # Optional shadow reads, only for non-mutable reports; stale or unavailable
     # snapshots fall back to the authoritative spreadsheet.
@@ -240,18 +285,23 @@ def update_application(body: ApplicationPatch,user=Depends(authorized)):
     validate_patch(body.fields)
     with _lock:
         try:
-            ws=sheet.connect().worksheet("Application Tracker")
-            values=ws.get_all_values()
-            if not values or values[0]!=am.HEADERS:
-                raise HTTPException(409,"Application Tracker schema mismatch")
-            rows=[n for n,r in enumerate(values[1:],2) if r and r[0]==body.job_key]
-            if not body.job_key or len(rows)!=1:
-                raise HTTPException(409,"Application not uniquely identified")
-            from gspread.utils import rowcol_to_a1
-            patches=[{"range":rowcol_to_a1(rows[0],am.HEADERS.index(k)+1),"values":[[v]]} for k,v in body.fields.items()]
-            ws.batch_update(patches,value_input_option="RAW")
-            _mirror_disabled_until=time.monotonic()+8*3600
-            _cache.clear()
+            with synchronized_write() as conn:
+                ws=sheet.connect().worksheet("Application Tracker")
+                values=ws.get_all_values()
+                if not values or values[0]!=am.HEADERS:
+                    raise HTTPException(409,"Application Tracker schema mismatch")
+                rows=[n for n,r in enumerate(values[1:],2) if r and r[0]==body.job_key]
+                if not body.job_key or len(rows)!=1:
+                    raise HTTPException(409,"Application not uniquely identified")
+                from gspread.utils import rowcol_to_a1
+                patches=[{"range":rowcol_to_a1(rows[0],am.HEADERS.index(k)+1),"values":[[v]]} for k,v in body.fields.items()]
+                invalidate_mirror(conn)
+                ws.batch_update(patches,value_input_option="RAW")
+                try:
+                    refresh_edited_snapshot(conn,"Application Tracker",ws.get_all_values())
+                except Exception:
+                    if conn is not None:conn.rollback()
+                    return {"saved":True,"mirror_pending":True}
         except HTTPException:
             raise
         except Exception:
@@ -353,49 +403,55 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
         raise HTTPException(422,"Invalid status transition; application history cannot be reset")
     with _lock:
         try:
-            sh=sheet.connect()
-            names={c["company"] for c in sheet.read_companies(sh.worksheet("Companies")) if c["enabled"]}
-            if body.company not in names:raise HTTPException(404,"Company not found")
-            ws=sh.worksheet(body.company)
-            vals=ws.get_all_values()
-            if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:raise HTTPException(409,"Company schema mismatch")
-            rows=[(n,dict(zip(vals[0],r))) for n,r in enumerate(vals[1:],2) if r]
-            matches=[(n,r) for n,r in rows if r.get("job_key")==body.job_key]
-            # The register may retain an older exact URL alias; resolve only within the same company.
-            register=sh.worksheet("Application Tracker")
-            av=register.get_all_values()
-            if not av or av[0]!=am.HEADERS:raise HTTPException(409,"Application register schema mismatch")
-            existing=[(n,dict(zip(av[0],r))) for n,r in enumerate(av[1:],2) if r]
-            if not matches:
-                aliases=[r for _,r in existing if r.get("job_key")==body.job_key and r.get("company")==body.company]
-                if len(aliases)==1 and am.url_identity(aliases[0].get("job_url")):
-                    matches=[(n,r) for n,r in rows if am.url_identity(r.get("job_url"))==am.url_identity(aliases[0]["job_url"])]
-            if not body.job_key or len(matches)!=1:raise HTTPException(409,"Job not uniquely identified")
-            n,row=matches[0]
-            old=row.get("tracking_status","")
-            if (old or "New").casefold()!=(body.expected_status or "New").casefold():
-                raise HTTPException(409,"Status changed; reload before editing")
-            if not allowed_transition(old,body.tracking_status):raise HTTPException(422,"Invalid status transition")
-            if not sheet.is_applied(row) and body.tracking_status!="New":
-                if not posting_freshness.available(row,datetime.now(timezone.utc).date()) or eligibility.stored_reason(row) or row.get("sponsorship")=="Not available":
-                    raise HTTPException(409,"Job is no longer eligible")
-            alias=am.url_identity(row.get("job_url"))
-            reg=[(i,r) for i,r in existing if r.get("company")==body.company and (r.get("job_key")==row["job_key"] or (alias and am.url_identity(r.get("job_url"))==alias))]
-            if len(reg)>1:raise HTTPException(409,"Duplicate application records; review in Sheets")
-            if reg and body.tracking_status not in TRACKED:
-                raise HTTPException(409,"Existing application history cannot be reset")
-            from gspread.utils import rowcol_to_a1
-            col=sheet.COMPANY_JOB_HEADERS.index("tracking_status")+1
-            def cell(tab,range_,value):
-                return {"range":"'"+tab.replace("'","''")+"'!"+range_,"values":[[value]]}
-            patches=[cell(body.company,rowcol_to_a1(n,col),body.tracking_status)]
-            if reg:
-                patches.append(cell("Application Tracker",f"E{reg[0][0]}",body.tracking_status))
-            # One Sheets values batch for existing status cells. New applications
-            # are registered by the existing scheduled sync, which preserves dates and notes.
-            sh.values_batch_update({"valueInputOption":"RAW","data":patches})
-            _mirror_disabled_until=time.monotonic()+8*3600
-            _cache.clear()
+            with synchronized_write() as conn:
+                sh=sheet.connect()
+                names={c["company"] for c in sheet.read_companies(sh.worksheet("Companies")) if c["enabled"]}
+                if body.company not in names:raise HTTPException(404,"Company not found")
+                ws=sh.worksheet(body.company)
+                vals=ws.get_all_values()
+                if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:raise HTTPException(409,"Company schema mismatch")
+                rows=[(n,dict(zip(vals[0],r))) for n,r in enumerate(vals[1:],2) if r]
+                matches=[(n,r) for n,r in rows if r.get("job_key")==body.job_key]
+                # The register may retain an older exact URL alias; resolve only within the same company.
+                register=sh.worksheet("Application Tracker")
+                av=register.get_all_values()
+                if not av or av[0]!=am.HEADERS:raise HTTPException(409,"Application register schema mismatch")
+                existing=[(n,dict(zip(av[0],r))) for n,r in enumerate(av[1:],2) if r]
+                if not matches:
+                    aliases=[r for _,r in existing if r.get("job_key")==body.job_key and r.get("company")==body.company]
+                    if len(aliases)==1 and am.url_identity(aliases[0].get("job_url")):
+                        matches=[(n,r) for n,r in rows if am.url_identity(r.get("job_url"))==am.url_identity(aliases[0]["job_url"])]
+                if not body.job_key or len(matches)!=1:raise HTTPException(409,"Job not uniquely identified")
+                n,row=matches[0]
+                old=row.get("tracking_status","")
+                if (old or "New").casefold()!=(body.expected_status or "New").casefold():
+                    raise HTTPException(409,"Status changed; reload before editing")
+                if not allowed_transition(old,body.tracking_status):raise HTTPException(422,"Invalid status transition")
+                if not sheet.is_applied(row) and body.tracking_status!="New":
+                    if not posting_freshness.available(row,datetime.now(timezone.utc).date()) or eligibility.stored_reason(row) or row.get("sponsorship")=="Not available":
+                        raise HTTPException(409,"Job is no longer eligible")
+                alias=am.url_identity(row.get("job_url"))
+                reg=[(i,r) for i,r in existing if r.get("company")==body.company and (r.get("job_key")==row["job_key"] or (alias and am.url_identity(r.get("job_url"))==alias))]
+                if len(reg)>1:raise HTTPException(409,"Duplicate application records; review in Sheets")
+                if reg and body.tracking_status not in TRACKED:
+                    raise HTTPException(409,"Existing application history cannot be reset")
+                from gspread.utils import rowcol_to_a1
+                col=sheet.COMPANY_JOB_HEADERS.index("tracking_status")+1
+                def cell(tab,range_,value):
+                    return {"range":"'"+tab.replace("'","''")+"'!"+range_,"values":[[value]]}
+                patches=[cell(body.company,rowcol_to_a1(n,col),body.tracking_status)]
+                if reg:
+                    patches.append(cell("Application Tracker",f"E{reg[0][0]}",body.tracking_status))
+                # One Sheets values batch for existing status cells. New applications
+                # are registered by the existing scheduled sync, which preserves dates and notes.
+                invalidate_mirror(conn)
+                sh.values_batch_update({"valueInputOption":"RAW","data":patches})
+                try:
+                    refresh_edited_snapshot(conn,body.company,ws.get_all_values())
+                    if reg:refresh_edited_snapshot(conn,"Application Tracker",register.get_all_values())
+                except Exception:
+                    if conn is not None:conn.rollback()
+                    return {"saved":True,"tracking_status":body.tracking_status,"register_pending":not reg and body.tracking_status in TRACKED,"mirror_pending":True}
         except HTTPException:raise
         except Exception:raise HTTPException(503,"Status update unavailable; reload before retrying")
     return {"saved":True,"tracking_status":body.tracking_status,"register_pending":not reg and body.tracking_status in TRACKED}
