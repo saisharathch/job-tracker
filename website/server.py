@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from contextlib import contextmanager
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
@@ -39,9 +40,36 @@ def google_user(credentials):
 
 COOKIE="__Host-jt_session"
 SESSION_SECONDS=7*24*60*60
+# Keep at most two idle connections; authorization is always checked in SQL.
+_db_idle=[]
+_db_guard=Lock()
+
+@contextmanager
 def db_connect():
     from database.migrate import connect
-    return connect()
+    with _db_guard:
+        conn=_db_idle.pop() if _db_idle else None
+    if conn is not None:
+        try:
+            conn.execute("select 1")
+            conn.rollback()
+        except Exception:
+            conn.close()
+            conn=None
+    if conn is None:
+        conn=connect()
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.close()
+        raise
+    else:
+        with _db_guard:
+            if len(_db_idle)<2 and not conn.closed:
+                _db_idle.append(conn)
+            else:
+                conn.close()
 
 def session_failure(exc):
     # Fixed diagnostic labels only; never log raw exceptions or credentials.
@@ -134,7 +162,7 @@ def snapshot_values(name):
     if not os.getenv("DATABASE_URL"):return None
     try:
         with db_connect() as conn:
-            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and exists (select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')",(name,)).fetchone()
+            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and exists (select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')",(name,)).fetchone()
             return [row[0],*row[1]] if row else None
     except Exception:
         return None
@@ -206,8 +234,7 @@ def update_application(body: ApplicationPatch,user=Depends(authorized)):
             from gspread.utils import rowcol_to_a1
             patches=[{"range":rowcol_to_a1(rows[0],am.HEADERS.index(k)+1),"values":[[v]]} for k,v in body.fields.items()]
             ws.batch_update(patches,value_input_option="RAW")
-            _cache.pop("applications",None)
-            _cache.pop("followups",None)
+            _cache.clear()
         except HTTPException:
             raise
         except Exception:
@@ -234,7 +261,7 @@ def company_rows(sh):
     # Batch values reads rather than one request for each company.
     names=[n for n in names if n in tabs]
     if not names:return result
-    ranges=["'"+n.replace("'","''")+"'!A:Z" for n in names]
+    ranges=["'"+n.replace("'","''")+"'" for n in names]
     for offset in range(0,len(names),20):
         chunk=names[offset:offset+20]
         payload=sh.values_batch_get(ranges[offset:offset+20])
