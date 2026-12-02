@@ -188,8 +188,21 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
             return cached[1]
         try:
             import gspread
-            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics","unknown") else None
+            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics","unknown","matches") else None
             source="postgresql" if values is not None else "sheets"
+            if view=="matches" and values is not None:
+                canonical=mirror_company_rows()
+                if canonical is None:
+                    values=None
+                    source="sheets"
+                else:
+                    eligible={(r.get("company"),r.get("job_key")) for r in browse_rows(canonical,datetime.now(timezone.utc).date())}
+                    headers=values[0]
+                    if "company" not in headers or "job_key" not in headers:
+                        values=None
+                        source="sheets"
+                    else:
+                        values=[headers]+[row for row in values[1:] if (dict(zip(headers,row)).get("company"),dict(zip(headers,row)).get("job_key")) in eligible]
             if values is None:values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
         except gspread.WorksheetNotFound:
             raise HTTPException(404,"Worksheet not available yet")
@@ -317,7 +330,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
         cached=_cache.get(cachekey)
         if cached and time.monotonic()-cached[0]<120:return cached[1]
         try:
-            raw=mirror_company_rows() if not saved else None
+            raw=mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
             if raw is None:raw=company_rows(sheet.connect())
             rows=browse_rows(raw,datetime.now(timezone.utc).date(),saved)
