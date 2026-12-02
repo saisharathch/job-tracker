@@ -156,10 +156,12 @@ def logout_session(request:Request,response:Response):
     response.headers["Cache-Control"]="private, no-store"
     return {"signed_out":True}
 
+_mirror_disabled_until=0.0
+
 def snapshot_values(name):
     # Optional shadow reads, only for non-mutable reports; stale or unavailable
     # snapshots fall back to the authoritative spreadsheet.
-    if not os.getenv("DATABASE_URL"):return None
+    if not os.getenv("DATABASE_URL") or time.monotonic()<_mirror_disabled_until:return None
     try:
         with db_connect() as conn:
             row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and exists (select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')",(name,)).fetchone()
@@ -186,7 +188,7 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
             return cached[1]
         try:
             import gspread
-            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics") else None
+            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics","unknown") else None
             source="postgresql" if values is not None else "sheets"
             if values is None:values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
         except gspread.WorksheetNotFound:
@@ -221,6 +223,7 @@ def validate_patch(fields):
 
 @app.patch("/api/applications")
 def update_application(body: ApplicationPatch,user=Depends(authorized)):
+    global _mirror_disabled_until
     validate_patch(body.fields)
     with _lock:
         try:
@@ -234,6 +237,7 @@ def update_application(body: ApplicationPatch,user=Depends(authorized)):
             from gspread.utils import rowcol_to_a1
             patches=[{"range":rowcol_to_a1(rows[0],am.HEADERS.index(k)+1),"values":[[v]]} for k,v in body.fields.items()]
             ws.batch_update(patches,value_input_option="RAW")
+            _mirror_disabled_until=time.monotonic()+8*3600
             _cache.clear()
         except HTTPException:
             raise
@@ -306,6 +310,7 @@ class StatusPatch(BaseModel):
 
 @app.patch("/api/jobs/status")
 def update_status(body:StatusPatch,user=Depends(authorized)):
+    global _mirror_disabled_until
     if body.tracking_status not in STATUS_VALUES or not allowed_transition(body.expected_status,body.tracking_status):
         raise HTTPException(422,"Invalid status transition; application history cannot be reset")
     with _lock:
@@ -334,7 +339,7 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
                 raise HTTPException(409,"Status changed; reload before editing")
             if not allowed_transition(old,body.tracking_status):raise HTTPException(422,"Invalid status transition")
             if not sheet.is_applied(row) and body.tracking_status!="New":
-                if row.get("status") not in ("Active","Pending verification") or eligibility.stored_reason(row) or row.get("sponsorship")=="Not available":
+                if not posting_freshness.available(row,datetime.now(timezone.utc).date()) or eligibility.stored_reason(row) or row.get("sponsorship")=="Not available":
                     raise HTTPException(409,"Job is no longer eligible")
             alias=am.url_identity(row.get("job_url"))
             reg=[(i,r) for i,r in existing if r.get("company")==body.company and (r.get("job_key")==row["job_key"] or (alias and am.url_identity(r.get("job_url"))==alias))]
@@ -351,6 +356,7 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
             # One Sheets values batch for existing status cells. New applications
             # are registered by the existing scheduled sync, which preserves dates and notes.
             sh.values_batch_update({"valueInputOption":"RAW","data":patches})
+            _mirror_disabled_until=time.monotonic()+8*3600
             _cache.clear()
         except HTTPException:raise
         except Exception:raise HTTPException(503,"Status update unavailable; reload before retrying")
