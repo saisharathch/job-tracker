@@ -1,10 +1,12 @@
 """Private website API; only existing application manual fields are writable."""
 import os
+import hashlib
+import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -20,7 +22,7 @@ VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matche
 _cache = {}
 _lock = Lock()
 
-def authorized(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+def google_user(credentials):
     audience = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     allowed = {x.strip().casefold() for x in os.getenv("ALLOWED_EMAILS","").split(",") if x.strip()}
     if not audience or not allowed:
@@ -34,6 +36,91 @@ def authorized(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     if claims.get("email_verified") is not True or claims.get("email","").casefold() not in allowed:
         raise HTTPException(403, "Account not authorized")
     return claims["email"]
+
+COOKIE="__Host-jt_session"
+SESSION_SECONDS=7*24*60*60
+def db_connect():
+    from database.migrate import connect
+    return connect()
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def same_origin(request):
+    # All browser writes require an explicit same-origin request.
+    origin=request.headers.get("origin","")
+    expected=os.getenv("WEBSITE_ORIGIN","https://private-job-tracker.onrender.com")
+    if origin!=expected:
+        raise HTTPException(403,"Cross-origin request rejected")
+
+def authorized(request:Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    if credentials is not None:
+        return google_user(credentials)
+    token=request.cookies.get(COOKIE,"")
+    if not token or len(token)>128:
+        raise HTTPException(401,"Sign in required")
+    if request.method not in ("GET","HEAD","OPTIONS"):
+        same_origin(request)
+    try:
+        with db_connect() as conn:
+            row=conn.execute("select email from tracker_private.sessions where token_hash=%s and expires_at>now()",(token_hash(token),)).fetchone()
+    except Exception:
+        raise HTTPException(503,"Session service temporarily unavailable")
+    if not row:raise HTTPException(401,"Session expired")
+    allowed={x.strip().casefold() for x in os.getenv("ALLOWED_EMAILS","").split(",") if x.strip()}
+    if not os.getenv("GOOGLE_CLIENT_ID") or row[0].casefold() not in allowed:
+        raise HTTPException(403,"Account not authorized")
+    return row[0]
+
+class LoginBody(BaseModel):
+    credential:str
+
+@app.post("/api/session")
+def login_session(body:LoginBody,request:Request,response:Response):
+    same_origin(request)
+    email=google_user(HTTPAuthorizationCredentials(scheme="Bearer",credentials=body.credential))
+    token=secrets.token_urlsafe(32)
+    try:
+        with db_connect() as conn:
+            previous=request.cookies.get(COOKIE,"")
+            if previous and len(previous)<=128:
+                conn.execute("delete from tracker_private.sessions where token_hash=%s",(token_hash(previous),))
+            conn.execute("insert into tracker_private.sessions(token_hash,email,expires_at) values(%s,%s,now()+interval '7 days')",(token_hash(token),email))
+    except Exception:
+        raise HTTPException(503,"Session service temporarily unavailable")
+    response.set_cookie(COOKIE,token,max_age=SESSION_SECONDS,secure=True,httponly=True,samesite="strict",path="/")
+    response.headers["Cache-Control"]="private, no-store"
+    return {"email":email}
+
+@app.get("/api/session")
+def current_session(response:Response,user=Depends(authorized)):
+    response.headers["Cache-Control"]="private, no-store"
+    return {"email":user}
+
+@app.delete("/api/session")
+def logout_session(request:Request,response:Response):
+    same_origin(request)
+    token=request.cookies.get(COOKIE,"")
+    if token and len(token)<=128:
+        try:
+            with db_connect() as conn:
+                conn.execute("delete from tracker_private.sessions where token_hash=%s",(token_hash(token),))
+        except Exception:
+            raise HTTPException(503,"Logout unavailable; retry")
+    response.delete_cookie(COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+    response.headers["Cache-Control"]="private, no-store"
+    return {"signed_out":True}
+
+def snapshot_values(name):
+    # Optional shadow reads, only for non-mutable reports; stale or unavailable
+    # snapshots fall back to the authoritative spreadsheet.
+    if not os.getenv("DATABASE_URL"):return None
+    try:
+        with db_connect() as conn:
+            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and exists (select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')",(name,)).fetchone()
+            return [row[0],*row[1]] if row else None
+    except Exception:
+        return None
 
 @app.get("/api/config")
 def config():
@@ -54,7 +141,9 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
             return cached[1]
         try:
             import gspread
-            values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
+            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics") else None
+            source="postgresql" if values is not None else "sheets"
+            if values is None:values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
         except gspread.WorksheetNotFound:
             raise HTTPException(404,"Worksheet not available yet")
         except Exception:
@@ -64,7 +153,7 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
         if view in ("matches","digest") and "posted_date" in headers:
             today=datetime.now(timezone.utc).date()
             rows=[r for r in rows if posting_freshness.recent(r.get("posted_date"),today)]
-        result={"columns":headers,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat()}
+        result={"columns":headers,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         _cache[view]=(time.monotonic(),result)
         return result
 
