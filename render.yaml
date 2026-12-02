@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: private-job-tracker
+    runtime: python
+    buildCommand: pip install -r website/requirements.txt && cd website/frontend && npm install && npm run build
+    startCommand: uvicorn website.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: ALLOWED_EMAILS
+        sync: false
+      - key: SHEET_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS
+        sync: false
