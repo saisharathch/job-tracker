@@ -67,6 +67,7 @@ def fetch(token, company, request=request_json):
     found = {}
     for search in SEARCHES[:2]:
         offset, total = 0, None
+        query_paths = set()
         while offset < 60:
             payload = {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": search}
             data = request("POST", base + "/jobs", json=payload)
@@ -81,6 +82,9 @@ def fetch(token, company, request=request_json):
                 path = entry["externalPath"]
                 if not path.startswith("/job/") or "?" in path or "#" in path or ".." in path:
                     raise ValueError("Unexpected Workday detail path")
+                if path in query_paths:
+                    raise ValueError("Workday repeated listing within search; incomplete pagination")
+                query_paths.add(path)
                 found.setdefault(path, entry)
             offset += len(entries)
             if offset >= total:
