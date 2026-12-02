@@ -187,7 +187,7 @@ The tracker does not apply to jobs, send recruiter messages, send email reminder
 - Validate matching scores and application statistics against real records.
 - Optimize request pacing, spreadsheet calls and workflow runtime as employer coverage increases.
 - Complete regression coverage for newer modules and improve partial-failure reporting.
-- Proposed website: React and TypeScript frontend, FastAPI backend, authenticated access to private job and application data, responsive dashboard, light/dark themes and optional database migration. **Not implemented or deployed.**
+- Website MVP: React/TypeScript frontend and FastAPI backend implemented; Render deployment and live Google authentication require owner configuration and validation.
 - Optional explicitly authorized daily notifications and richer application analytics.
 
 ## Repository structure
@@ -215,3 +215,35 @@ tests/                        Regression tests
 ## Project status
 
 The platform has progressed beyond the original pilot and has completed scheduled runs. Employer coverage, date accuracy and live data completeness remain dependent on source availability. Review the workflow logs and spreadsheet evidence before treating a result as verified.
+
+
+## Private website: deployment on Render
+
+The website is separate from scheduled discovery. It reads generated spreadsheet views and allows authenticated edits to the five existing manual application fields. It does not apply to jobs, change application statuses, send messages, or run discovery.
+
+1. Sign in at https://dashboard.render.com/ with GitHub and create a Blueprint from `saisharathch/job-tracker` on `main`. Review `render.yaml`, pricing and the requested environment variables.
+2. Enter `SHEET_ID` and `GOOGLE_CREDENTIALS` in Render's environment settings using your existing spreadsheet ID and original service-account JSON. Never commit credentials, paste them into chat or put them in frontend environment variables. The service account must have access to the spreadsheet; editor access is needed for application edits.
+3. Enter `ALLOWED_EMAILS` as your exact authorized Google account email (comma-separated if intentionally sharing the same tracker). All allowed accounts access the same data.
+4. In Google Cloud Console (https://console.cloud.google.com/), configure Google Auth Platform branding and audience, add your account as a test user when using an external testing app, and create an OAuth client of type Web application. Add the exact HTTPS Render service origin under Authorized JavaScript origins (no trailing path). The website uses Google Identity Services ID tokens, not a redirect-based authorization-code flow; no OAuth client secret or redirect URI is needed for this implementation.
+5. Copy the OAuth client ID into Render's `GOOGLE_CLIENT_ID` environment variable. If Render asks for it before assigning the URL, use a temporary placeholder and replace it after creating the OAuth client; authentication will fail until configured. Save changes and deploy.
+6. Inspect build logs: Python dependencies, seven mocked backend regression tests, TypeScript checking and Vite build must succeed. Then visit the assigned HTTPS URL and sign in. Confirm Top Matches and Applications load, an unauthorized account is denied, and application edits update only intended cells.
+
+The production build and start commands are defined in `render.yaml`. The website caches reads for up to five minutes; follow-up calculations refresh with the existing scheduled tracker. ID tokens are held in browser memory and sign-in is required again when the session expires or the page reloads. The API verifies Google token audience and verified email server-side. Keep the spreadsheet private; the public repository contains source code only.
+
+### Website verification
+
+From the repository root, with Python and Node installed, developers can run:
+
+```sh
+pip install -r website/requirements.txt
+python -m unittest discover -s website/tests -v
+cd website/frontend
+npm install
+npm run build
+```
+
+These tests mock Google authentication and spreadsheet access. Passing them does not establish that production credentials, OAuth origins, hosting or live data access are configured correctly.
+
+### Discovery audit (Phase 8.9 / Phase 9)
+
+Discovery Audit and Discovery Exclusions report direct collection evidence and primary rejection reasons. Unknown Posting Date is a separate manual-review view; its records are not promoted into the 0–29 day main views. Indexed stages are separate and audit counts are not independent career-site coverage percentages. Greenhouse uses original publication metadata or explicit labeled posting-date evidence, not updated_at. Workday and SmartRecruiters detect repeated pagination results. The cumulative daily Tavily allocation retains the 600-request monthly ceiling. Phase 9 remains incomplete; additional coverage and discovery health improvements are outstanding.
