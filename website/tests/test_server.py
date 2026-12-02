@@ -1,0 +1,69 @@
+import os
+import unittest
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from website import server
+from tracker.application_management import HEADERS
+
+class WebsiteTests(unittest.TestCase):
+    def setUp(self):
+        self.client=TestClient(server.app)
+        server._cache.clear()
+        env=patch.dict(os.environ,{"GOOGLE_CLIENT_ID":"test-client","ALLOWED_EMAILS":"owner@example.com"})
+        env.start()
+        self.addCleanup(env.stop)
+        claims=patch.object(server.id_token,"verify_oauth2_token",return_value={"email":"owner@example.com","email_verified":True})
+        self.verify=claims.start()
+        self.addCleanup(claims.stop)
+        self.headers={"Authorization":"Bearer test-token"}
+
+    def test_private_routes(self):
+        self.assertEqual(self.client.get("/api/views/matches").status_code,401)
+        self.assertEqual(self.client.patch("/api/applications",json={"job_key":"a","fields":{"application_notes":"test"}}).status_code,401)
+        self.verify.return_value={"email":"other@example.com","email_verified":True}
+        self.assertEqual(self.client.get("/api/views/matches",headers=self.headers).status_code,403)
+        self.verify.return_value={"email":"owner@example.com","email_verified":False}
+        self.assertEqual(self.client.get("/api/views/matches",headers=self.headers).status_code,403)
+
+    def test_configuration_fails_closed(self):
+        with patch.dict(os.environ,{"ALLOWED_EMAILS":""}):
+            self.assertEqual(self.client.get("/api/views/matches",headers=self.headers).status_code,503)
+
+    def test_invalid_token(self):
+        self.verify.side_effect=ValueError("invalid")
+        self.assertEqual(self.client.get("/api/views/matches",headers=self.headers).status_code,401)
+
+    def test_view_cache(self):
+        with patch.object(server.sheet,"connect") as connect:
+            connect.return_value.worksheet.return_value.get_all_values.return_value=[["job_key","application_notes"],["a","private"]]
+            for _ in range(2):
+                response=self.client.get("/api/views/applications",headers=self.headers)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.json()["rows"][0]["job_key"],"a")
+                self.assertEqual(response.headers["cache-control"],"private, no-store")
+            connect.assert_called_once()
+
+    def test_reject_unsafe_edits(self):
+        with patch.object(server.sheet,"connect") as connect:
+            for fields in [{"tracking_status":"Applied"},{"application_date":"2026-02-30"},{"interview_stage":"Unknown stage"},{}]:
+                response=self.client.patch("/api/applications",headers=self.headers,json={"job_key":"a","fields":fields})
+                self.assertEqual(response.status_code,422)
+            connect.assert_not_called()
+
+    def test_write_manual_cell_only(self):
+        with patch.object(server.sheet,"connect") as connect:
+            ws=connect.return_value.worksheet.return_value
+            ws.get_all_values.return_value=[HEADERS,["a"]]
+            response=self.client.patch("/api/applications",headers=self.headers,json={"job_key":"a","fields":{"application_notes":"=literal"}})
+            self.assertEqual(response.status_code,200)
+            ws.batch_update.assert_called_once_with([{"range":"L2","values":[["=literal"]]}],value_input_option="RAW")
+
+    def test_duplicate_key_blocks_write(self):
+        with patch.object(server.sheet,"connect") as connect:
+            ws=connect.return_value.worksheet.return_value
+            ws.get_all_values.return_value=[HEADERS,["a"],["a"]]
+            response=self.client.patch("/api/applications",headers=self.headers,json={"job_key":"a","fields":{"application_notes":"test"}})
+            self.assertEqual(response.status_code,409)
+            ws.batch_update.assert_not_called()
+
+if __name__=="__main__": unittest.main()
