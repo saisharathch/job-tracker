@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from tracker import application_management as am
 from google.auth.transport import requests as google_requests
@@ -17,6 +18,7 @@ from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
 bearer = HTTPBearer(auto_error=False)
 VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matches":"Top Matches", "digest":"Daily Job Digest", "applications":"Application Tracker",
          "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date"}
