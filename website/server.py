@@ -420,27 +420,42 @@ def browse_rows(rows,today,saved=False):
         seen.add(key);output.append(row)
     return output
 
-def job_page(result,limit,offset,q,company,location):
+def job_page(result,limit,offset,q,company,location,status="",sort="default"):
     if limit is None:return result
     needle=q.lower()
-    rows=[r for r in result["rows"] if
+    all_rows=result["rows"]
+    def status_of(r):
+        return r.get("tracking_status") or r.get("verification_status") or r.get("collection_status") or r.get("status") or ""
+    rows=[r for r in all_rows if
           (not company or r.get("company")==company) and
           (not location or r.get("location")==location) and
+          (not status or status_of(r)==status) and
           (not needle or needle in " ".join(str(v) for v in r.values()).lower())]
-    return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit}
+    def score(r):
+        try:return float(r.get("match_score") or r.get("resume_skill_match_pct") or 0)
+        except (ValueError,TypeError):return 0
+    if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
+    elif sort=="score":rows.sort(key=score,reverse=True)
+    elif sort=="company":rows.sort(key=lambda r:(r.get("company") or "").casefold())
+    return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit,
+            "record_count":len(all_rows),
+            "facets":{"companies":sorted({r["company"] for r in all_rows if r.get("company")}),
+                      "locations":sorted({r["location"] for r in all_rows if r.get("location")}),
+                      "statuses":sorted({status_of(r) for r in all_rows if status_of(r)})}}
 
 @app.get("/api/jobs")
 def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          limit:int|None=Query(None,ge=1,le=200),offset:int=Query(0,ge=0),
          q:str=Query("",max_length=500),company:str=Query("",max_length=500),
-         location:str=Query("",max_length=500)):
+         location:str=Query("",max_length=500),status:str=Query("",max_length=500),
+         sort:str=Query("default",pattern="^(default|recent|score|company)$")):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
     cached=_cache.get(cachekey)
-    if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
+    if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location,status,sort)
     with _lock:
         cached=_cache.get(cachekey)
-        if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
+        if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location,status,sort)
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
@@ -450,7 +465,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
             raise HTTPException(503,"Job data temporarily unavailable")
         result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         _cache[cachekey]=(time.monotonic(),result)
-        return job_page(result,limit,offset,q,company,location)
+        return job_page(result,limit,offset,q,company,location,status,sort)
 
 class StatusPatch(BaseModel):
     company:str
