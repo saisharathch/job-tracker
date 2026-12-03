@@ -231,6 +231,10 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
     if view not in VIEWS:
         raise HTTPException(404,"Unknown view")
     response.headers["Cache-Control"]="private, no-store"
+    # Immutable report cache hits need not wait for unrelated Sheets I/O.
+    cached=_cache.get(view)
+    if view!="applications" and cached and time.monotonic()-cached[0]<60:
+        return cached[1]
     with _lock:
         cached=_cache.get(view)
         if view!="applications" and cached and time.monotonic()-cached[0]<60:
@@ -392,6 +396,8 @@ def browse_rows(rows,today,saved=False):
 def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
+    cached=_cache.get(cachekey)
+    if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
     with _lock:
         cached=_cache.get(cachekey)
         if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
