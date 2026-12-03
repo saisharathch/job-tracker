@@ -3,11 +3,12 @@ import os
 import hashlib
 import secrets
 import time
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from contextlib import contextmanager
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi import FastAPI, Depends, HTTPException, Response, Request, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -19,6 +20,19 @@ from tracker import sheet, posting_freshness, eligibility
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
+@app.middleware("http")
+async def api_timing(request:Request,call_next):
+    started=time.perf_counter()
+    response=await call_next(request)
+    if request.url.path.startswith("/api/"):
+        elapsed=(time.perf_counter()-started)*1000
+        response.headers["Server-Timing"]=f"app;dur={elapsed:.1f}"
+        if elapsed>=1000:
+            # Fixed route templates only; never log search terms or private data.
+            route=getattr(request.scope.get("route"),"path","unknown")
+            logging.getLogger("uvicorn.error").info("Slow API route=%s status=%s duration_ms=%.1f",route,response.status_code,elapsed)
+    return response
+
 bearer = HTTPBearer(auto_error=False)
 VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matches":"Top Matches", "digest":"Daily Job Digest", "applications":"Application Tracker",
          "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date"}
@@ -406,15 +420,27 @@ def browse_rows(rows,today,saved=False):
         seen.add(key);output.append(row)
     return output
 
+def job_page(result,limit,offset,q,company,location):
+    if limit is None:return result
+    needle=q.lower()
+    rows=[r for r in result["rows"] if
+          (not company or r.get("company")==company) and
+          (not location or r.get("location")==location) and
+          (not needle or needle in " ".join(str(v) for v in r.values()).lower())]
+    return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit}
+
 @app.get("/api/jobs")
-def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
+def jobs(response:Response,saved:bool=False,user=Depends(authorized),
+         limit:int|None=Query(None,ge=1,le=200),offset:int=Query(0,ge=0),
+         q:str=Query("",max_length=500),company:str=Query("",max_length=500),
+         location:str=Query("",max_length=500)):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
     cached=_cache.get(cachekey)
-    if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
+    if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
     with _lock:
         cached=_cache.get(cachekey)
-        if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
+        if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
@@ -424,7 +450,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
             raise HTTPException(503,"Job data temporarily unavailable")
         result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         _cache[cachekey]=(time.monotonic(),result)
-        return result
+        return job_page(result,limit,offset,q,company,location)
 
 class StatusPatch(BaseModel):
     company:str
