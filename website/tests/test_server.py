@@ -9,7 +9,11 @@ class WebsiteTests(unittest.TestCase):
     def setUp(self):
         self.client=TestClient(server.app)
         server._cache.clear()
-        env=patch.dict(os.environ,{"GOOGLE_CLIENT_ID":"test-client","ALLOWED_EMAILS":"owner@example.com"})
+        mirror=patch.object(server,"_mirror_disabled_until",0.0)
+        mirror.start()
+        self.addCleanup(mirror.stop)
+        self.addCleanup(server._cache.clear)
+        env=patch.dict(os.environ,{"GOOGLE_CLIENT_ID":"test-client","ALLOWED_EMAILS":"owner@example.com","DATABASE_URL":""})
         env.start()
         self.addCleanup(env.stop)
         claims=patch.object(server.id_token,"verify_oauth2_token",return_value={"email":"owner@example.com","email_verified":True})
@@ -37,11 +41,25 @@ class WebsiteTests(unittest.TestCase):
         with patch.object(server.sheet,"connect") as connect:
             connect.return_value.worksheet.return_value.get_all_values.return_value=[["job_key","application_notes"],["a","private"]]
             for _ in range(2):
-                response=self.client.get("/api/views/applications",headers=self.headers)
+                response=self.client.get("/api/views/followups",headers=self.headers)
                 self.assertEqual(response.status_code,200)
                 self.assertEqual(response.json()["rows"][0]["job_key"],"a")
                 self.assertEqual(response.headers["cache-control"],"private, no-store")
             connect.assert_called_once()
+
+    def test_applications_are_uncached_and_normalized(self):
+        with patch.object(server.sheet,"connect") as connect:
+            ws=connect.return_value.worksheet.return_value
+            row=["a","Test","Engineer","https://example.com/job"," applied "]
+            ws.get_all_values.return_value=[HEADERS,row]
+            first=self.client.get("/api/views/applications",headers=self.headers)
+            self.assertEqual(first.status_code,200)
+            self.assertEqual(first.json()["rows"][0]["tracking_status"],"Applied")
+            ws.get_all_values.return_value=[HEADERS,[*row[:4],"Interview"]]
+            second=self.client.get("/api/views/applications",headers=self.headers)
+            self.assertEqual(second.status_code,200)
+            self.assertEqual(second.json()["rows"][0]["tracking_status"],"Interview")
+            self.assertEqual(connect.call_count,2)
 
     def test_reject_unsafe_edits(self):
         with patch.object(server.sheet,"connect") as connect:
