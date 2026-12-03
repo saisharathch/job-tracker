@@ -3,6 +3,7 @@ import os
 import hashlib
 import secrets
 import time
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -19,6 +20,19 @@ from tracker import sheet, posting_freshness, eligibility
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
+@app.middleware("http")
+async def api_timing(request:Request,call_next):
+    started=time.perf_counter()
+    response=await call_next(request)
+    if request.url.path.startswith("/api/"):
+        elapsed=(time.perf_counter()-started)*1000
+        response.headers["Server-Timing"]=f"app;dur={elapsed:.1f}"
+        if elapsed>=1000:
+            # Fixed route templates only; never log search terms or private data.
+            route=getattr(request.scope.get("route"),"path","unknown")
+            logging.getLogger("uvicorn.error").info("Slow API route=%s status=%s duration_ms=%.1f",route,response.status_code,elapsed)
+    return response
+
 bearer = HTTPBearer(auto_error=False)
 VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matches":"Top Matches", "digest":"Daily Job Digest", "applications":"Application Tracker",
          "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date"}
