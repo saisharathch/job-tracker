@@ -89,3 +89,29 @@
 @media(max-width:1200px){.workspace .cards.list article{grid-template-columns:minmax(0,1fr) auto}.workspace .cards.list .jobmeta{grid-column:1}.workspace .cards.list .actions{grid-column:2;grid-row:1/3;flex-direction:column;align-items:stretch}.workspace .contentlayout.hasdetail{grid-template-columns:minmax(0,1fr) minmax(260px,.9fr)}}
 @media(max-width:900px){.workspace .contentlayout.hasdetail{grid-template-columns:minmax(0,1fr)}.workspace .detailpane{position:fixed;inset:0 0 0 auto;z-index:15;width:min(100%,450px);max-height:100dvh;border-radius:0;box-shadow:-15px 0 60px #0004}}
 @media(max-width:760px){.workspace,.workspace.collapsed{display:block}.workspace aside{height:auto;position:static}.workspace .navgroup{display:none}.workspace nav{flex:unset}.workspace .collapse{display:none}.workspace .brand{margin:0}.workspace main{padding:0 14px 18px}.workspace .topbar{margin:0 -14px 15px;padding:0 14px;height:58px;gap:8px}.workspace .toolbar{flex-wrap:wrap}.workspace .filters{flex-basis:100%}.workspace .metrics section{padding:10px}.workspace .metrics strong{font-size:23px}.workspace .board{grid-auto-columns:minmax(225px,78vw)}.workspace .cards.list article{grid-template-columns:minmax(0,1fr)}.workspace .cards.list .actions{grid-column:1;grid-row:auto;flex-direction:row}.workspace.collapsed .navlabel,.workspace.collapsed .brand>span:nth-child(2){display:block}}
+
+/* Narrow-screen layout and touch targets. */
+.workspace main,.workspace aside,.workspace .topbar,.workspace .toolbar{min-width:0}
+.workspace .jobmeta small{overflow-wrap:anywhere}
+.workspace .cards article{min-width:0}
+.workspace .topbar input{min-width:0}
+.workspace .filters select{min-width:0;max-width:100%}
+@media(max-width:760px){
+ .workspace aside{width:100%;box-sizing:border-box}
+ .workspace nav{display:flex;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+ .workspace nav button{min-height:44px}
+ .workspace .actions button,.workspace .applylink,.workspace .filters select,.workspace .filters button,.workspace .toggle button{min-height:44px;box-sizing:border-box}
+ .workspace .actions{flex-wrap:wrap}
+ .workspace .detailpane{box-sizing:border-box;max-width:100vw}
+ .workspace .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .workspace .metrics section{min-width:0;overflow-wrap:anywhere}
+}
+@media(max-width:420px){
+ .workspace header h1{font-size:23px}
+ .workspace .metrics{gap:5px}
+ .workspace .metrics section{padding:8px 6px}
+ .workspace .metrics strong{font-size:20px}
+ .workspace .metrics small{font-size:10px}
+ .workspace .filters>*{flex:1 1 45%}
+ .workspace .cards.list .actions>*{flex:1 1 auto;text-align:center}
+}
