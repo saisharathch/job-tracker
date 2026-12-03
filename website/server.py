@@ -231,6 +231,10 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
     if view not in VIEWS:
         raise HTTPException(404,"Unknown view")
     response.headers["Cache-Control"]="private, no-store"
+    # Immutable report cache hits need not wait for unrelated Sheets I/O.
+    cached=_cache.get(view)
+    if view!="applications" and cached and time.monotonic()-cached[0]<60:
+        return cached[1]
     with _lock:
         cached=_cache.get(view)
         if view!="applications" and cached and time.monotonic()-cached[0]<60:
@@ -392,6 +396,8 @@ def browse_rows(rows,today,saved=False):
 def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
+    cached=_cache.get(cachekey)
+    if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
     with _lock:
         cached=_cache.get(cachekey)
         if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
@@ -477,5 +483,16 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
     return {"saved":True,"tracking_status":body.tracking_status,"register_pending":False}
 
 dist=Path(__file__).resolve().parent / "frontend" / "dist"
+class FrontendFiles(StaticFiles):
+    async def get_response(self,path,scope):
+        response=await super().get_response(path,scope)
+        # Vite fingerprints build assets; HTML must revalidate on deployments.
+        if response.status_code in (200,304):
+            if path.startswith("assets/"):
+                response.headers["Cache-Control"]="public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"]="no-cache"
+        return response
+
 if dist.is_dir():
-    app.mount("/",StaticFiles(directory=dist,html=True),name="frontend")
+    app.mount("/",FrontendFiles(directory=dist,html=True),name="frontend")
