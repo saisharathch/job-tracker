@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from contextlib import contextmanager
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi import FastAPI, Depends, HTTPException, Response, Request, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -420,15 +420,27 @@ def browse_rows(rows,today,saved=False):
         seen.add(key);output.append(row)
     return output
 
+def job_page(result,limit,offset,q,company,location):
+    if limit is None:return result
+    needle=q.lower()
+    rows=[r for r in result["rows"] if
+          (not company or r.get("company")==company) and
+          (not location or r.get("location")==location) and
+          (not needle or needle in " ".join(str(v) for v in r.values()).lower())]
+    return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit}
+
 @app.get("/api/jobs")
-def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
+def jobs(response:Response,saved:bool=False,user=Depends(authorized),
+         limit:int|None=Query(None,ge=1,le=200),offset:int=Query(0,ge=0),
+         q:str=Query("",max_length=500),company:str=Query("",max_length=500),
+         location:str=Query("",max_length=500)):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
     cached=_cache.get(cachekey)
-    if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
+    if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
     with _lock:
         cached=_cache.get(cachekey)
-        if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
+        if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location)
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
@@ -438,7 +450,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
             raise HTTPException(503,"Job data temporarily unavailable")
         result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         _cache[cachekey]=(time.monotonic(),result)
-        return result
+        return job_page(result,limit,offset,q,company,location)
 
 class StatusPatch(BaseModel):
     company:str
