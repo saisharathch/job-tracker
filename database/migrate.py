@@ -137,12 +137,10 @@ def sync():
             for name,(headers,rows) in snapshots.items():
                 cur.execute("""insert into tracker_private.snapshots(sheet_name,headers,rows,row_count,digest) values(%s,%s,%s,%s,%s)
                 on conflict(sheet_name) do update set headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,digest=excluded.digest,imported_at=now()""",(name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows])))
-            for (company,key),row in jobs.items():
-                cur.execute("""insert into tracker_private.jobs(company,job_key,payload) values(%s,%s,%s)
-                on conflict(company,job_key) do update set payload=excluded.payload,imported_at=now() where jobs.payload<>excluded.payload""",(company,key,Jsonb(row)))
-            for key,row in apps.items():
-                cur.execute("""insert into tracker_private.applications(job_key,payload) values(%s,%s)
-                on conflict(job_key) do update set payload=excluded.payload,imported_at=now() where applications.payload<>excluded.payload""",(key,Jsonb(row)))
+            cur.executemany("""insert into tracker_private.jobs(company,job_key,payload) values(%s,%s,%s)
+                on conflict(company,job_key) do update set payload=excluded.payload,imported_at=now() where jobs.payload<>excluded.payload""",[(company,key,Jsonb(row)) for (company,key),row in jobs.items()])
+            cur.executemany("""insert into tracker_private.applications(job_key,payload) values(%s,%s)
+                on conflict(job_key) do update set payload=excluded.payload,imported_at=now() where applications.payload<>excluded.payload""",[(key,Jsonb(row)) for key,row in apps.items()])
             for name,(headers,rows) in snapshots.items():
                 cur.execute("select headers,rows,row_count,digest from tracker_private.snapshots where sheet_name=%s",(name,))
                 h,r,n,d=cur.fetchone()

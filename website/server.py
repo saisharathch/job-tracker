@@ -218,6 +218,20 @@ def snapshot_values(name):
     except Exception:
         return None
 
+@app.get("/api/sync-status")
+def sync_status(response:Response,user=Depends(authorized)):
+    response.headers["Cache-Control"]="private, no-store"
+    try:
+        with db_connect() as conn:
+            row=conn.execute("""select completed_at,sheet_count,job_count,application_count
+                from tracker_private.sync_runs order by id desc limit 1""").fetchone()
+        if row:
+            return {"last_snapshot_at":row[0].isoformat(),"sheet_count":row[1],
+                    "job_count":row[2],"application_count":row[3]}
+    except Exception:
+        pass
+    return {"last_snapshot_at":None}
+
 @app.get("/api/config")
 def config():
     return {"google_client_id":os.getenv("GOOGLE_CLIENT_ID","")}
