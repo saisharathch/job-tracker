@@ -8,7 +8,8 @@ on:
       - 'requirements.txt'
       - '.github/workflows/ats.yml'
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "17 */6 * * *"
+    - cron: "17 3,9,15,21 * * *"
   workflow_dispatch:
 concurrency:
   group: chewy-pilot
@@ -56,21 +57,21 @@ jobs:
 
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
       - name: Discover and publish Walmart indexed candidates
-        if: ${{ !cancelled() && steps.walmart_publish_tests.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.walmart_publish_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.walmart_scheduled
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Discover and publish Target jobs
-        if: ${{ !cancelled() && steps.target_tests.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.target_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.company_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Discover and publish bulk company jobs
-        if: ${{ !cancelled() && steps.bulk_tests.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bulk_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.bulk_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -84,7 +85,7 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
       - name: Update company recruiter tabs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.recruiters
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}

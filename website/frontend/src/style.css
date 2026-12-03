@@ -115,3 +115,14 @@
  .workspace .filters>*{flex:1 1 45%}
  .workspace .cards.list .actions>*{flex:1 1 auto;text-align:center}
 }
+
+/* Performance v2: compact mobile controls and bounded detail layout. */
+@media(max-width:760px){
+ .workspace .topbar input,.workspace .filters select,.workspace .overlay input,.workspace .overlay textarea,.workspace .overlay select{font-size:16px}
+ .workspace .detailpane{width:100%;height:100dvh;max-height:100dvh;overscroll-behavior:contain;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+ .workspace .detailhead button{min-width:44px;min-height:44px}
+ .workspace .board{scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+ .workspace .lane{scroll-snap-align:start}
+ .workspace .overlay .panel{max-height:calc(100dvh - 24px);overflow-y:auto;max-width:100%;box-sizing:border-box}
+ .workspace footer button{min-height:44px}
+}
