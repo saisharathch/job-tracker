@@ -229,7 +229,7 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
     with _lock:
         cached=_cache.get(view)
-        if cached and time.monotonic()-cached[0]<300:
+        if view!="applications" and cached and time.monotonic()-cached[0]<300:
             return cached[1]
         try:
             import gspread
@@ -255,6 +255,10 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
             raise HTTPException(503,"Tracker data temporarily unavailable")
         headers=values[0] if values else []
         rows=[dict(zip(headers,r)) for r in values[1:] if any(r)]
+        if view=="applications":
+            if headers!=am.HEADERS:raise HTTPException(503,"Application register schema mismatch")
+            for row in rows:
+                row["tracking_status"]=next((v for v in TRACKED if v.casefold()==row.get("tracking_status","").strip().casefold()),row.get("tracking_status","").strip())
         if view in ("matches","digest") and "posted_date" in headers:
             today=datetime.now(timezone.utc).date()
             rows=[r for r in rows if posting_freshness.recent(r.get("posted_date"),today)]
@@ -320,22 +324,28 @@ def allowed_transition(old,new):
         return new in TRACKED
     return False
 
-def company_rows(sh):
+def company_rows(sh,include_disabled=False):
     companies=sheet.read_companies(sh.worksheet("Companies"))
-    names=list(dict.fromkeys(c["company"] for c in companies if c["enabled"]))
+    names=list(dict.fromkeys(c["company"] for c in companies if include_disabled or c["enabled"]))
     tabs={w.title:w for w in sh.worksheets()}
     result=[]
     # Batch values reads rather than one request for each company.
     names=[n for n in names if n in tabs]
     if not names:return result
-    ranges=["'"+n.replace("'","''")+"'" for n in names]
+    from gspread.utils import rowcol_to_a1
+    last=rowcol_to_a1(1,len(sheet.COMPANY_JOB_HEADERS))[:-1]
+    ranges=["'"+n.replace("'","''")+"'!A:"+last for n in names]
     for offset in range(0,len(names),20):
         chunk=names[offset:offset+20]
         payload=sh.values_batch_get(ranges[offset:offset+20])
-        for name,entry in zip(chunk,payload.get("valueRanges",[])):
+        entries=payload.get("valueRanges",[])
+        if len(entries)!=len(chunk):raise ValueError("Incomplete company batch")
+        for name,entry in zip(chunk,entries):
             vals=entry.get("values",[])
             if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:
-                continue
+                vals=tabs[name].get_all_values()
+            if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:
+                raise ValueError("Company schema mismatch")
             result.extend((name,n,dict(zip(vals[0],row))) for n,row in enumerate(vals[1:],2) if row)
     return result
 
@@ -365,10 +375,10 @@ def browse_rows(rows,today,saved=False):
     output=[]; seen=set()
     for _,_,row in rows:
         key=row.get("job_key")
-        if not key or key in seen or eligibility.stored_reason(row) or row.get("sponsorship")=="Not available":continue
+        if not key or key in seen:continue
         if saved:
-            if row.get("tracking_status","").casefold()!="interested":continue
-        elif not posting_freshness.available(row,today):continue
+            if row.get("tracking_status","").strip().casefold()!="interested":continue
+        elif eligibility.stored_reason(row) or row.get("sponsorship")=="Not available" or not posting_freshness.available(row,today):continue
         seen.add(key);output.append(row)
     return output
 
@@ -378,11 +388,11 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
     cachekey="saved" if saved else "jobs"
     with _lock:
         cached=_cache.get(cachekey)
-        if cached and time.monotonic()-cached[0]<120:return cached[1]
+        if not saved and cached and time.monotonic()-cached[0]<120:return cached[1]
         try:
-            raw=mirror_company_rows()
+            raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
-            if raw is None:raw=company_rows(sheet.connect())
+            if raw is None:raw=company_rows(sheet.connect(),include_disabled=saved)
             rows=browse_rows(raw,datetime.now(timezone.utc).date(),saved)
         except Exception:
             raise HTTPException(503,"Job data temporarily unavailable")
@@ -442,16 +452,20 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
                 patches=[cell(body.company,rowcol_to_a1(n,col),body.tracking_status)]
                 if reg:
                     patches.append(cell("Application Tracker",f"E{reg[0][0]}",body.tracking_status))
-                # One Sheets values batch for existing status cells. New applications
-                # are registered by the existing scheduled sync, which preserves dates and notes.
+                created=not reg and body.tracking_status in TRACKED
+                if created:
+                    new=am.merge([], [{**row,"tracking_status":body.tracking_status}],datetime.now(timezone.utc).date())[0]
+                    target=len(av)+1
+                    if target>register.row_count:register.add_rows(100)
+                    patches.append({"range":f"'Application Tracker'!A{target}:O{target}","values":[[new.get(k,"") for k in am.HEADERS]]})
                 invalidate_mirror(conn)
                 sh.values_batch_update({"valueInputOption":"RAW","data":patches})
                 try:
                     refresh_edited_snapshot(conn,body.company,ws.get_all_values())
-                    if reg:refresh_edited_snapshot(conn,"Application Tracker",register.get_all_values())
+                    if reg or created:refresh_edited_snapshot(conn,"Application Tracker",register.get_all_values())
                 except Exception:
                     if conn is not None:conn.rollback()
-                    return {"saved":True,"tracking_status":body.tracking_status,"register_pending":not reg and body.tracking_status in TRACKED,"mirror_pending":True}
+                    return {"saved":True,"tracking_status":body.tracking_status,"register_pending":False,"mirror_pending":True}
         except HTTPException:raise
         except Exception:raise HTTPException(503,"Status update unavailable; reload before retrying")
     return {"saved":True,"tracking_status":body.tracking_status,"register_pending":not reg and body.tracking_status in TRACKED}
