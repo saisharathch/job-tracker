@@ -483,5 +483,16 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
     return {"saved":True,"tracking_status":body.tracking_status,"register_pending":False}
 
 dist=Path(__file__).resolve().parent / "frontend" / "dist"
+class FrontendFiles(StaticFiles):
+    async def get_response(self,path,scope):
+        response=await super().get_response(path,scope)
+        # Vite fingerprints build assets; HTML must revalidate on deployments.
+        if response.status_code in (200,304):
+            if path.startswith("assets/"):
+                response.headers["Cache-Control"]="public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"]="no-cache"
+        return response
+
 if dist.is_dir():
-    app.mount("/",StaticFiles(directory=dist,html=True),name="frontend")
+    app.mount("/",FrontendFiles(directory=dist,html=True),name="frontend")
