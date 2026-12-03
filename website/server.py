@@ -179,6 +179,8 @@ def invalidate_mirror(conn):
     if conn is not None:
         with db_connect() as marker:
             marker.execute("update tracker_private.snapshots set imported_at='epoch'")
+        # Durable invalidation is sufficient; a complete new import can resume mirror reads immediately.
+        _mirror_disabled_until=0.0
 
 def refresh_edited_snapshot(conn,name,values):
     if conn is None:return
@@ -211,7 +213,7 @@ def snapshot_values(name):
     if not os.getenv("DATABASE_URL") or time.monotonic()<_mirror_disabled_until:return None
     try:
         with db_connect() as conn:
-            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and exists (select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')",(name,)).fetchone()
+            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and imported_at=(select completed_at from tracker_private.sync_runs order by id desc limit 1)",(name,)).fetchone()
             return [row[0],*row[1]] if row else None
     except Exception:
         return None
@@ -231,7 +233,7 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
     with _lock:
         cached=_cache.get(view)
-        if view!="applications" and cached and time.monotonic()-cached[0]<300:
+        if view!="applications" and cached and time.monotonic()-cached[0]<60:
             return cached[1]
         try:
             import gspread
@@ -358,17 +360,19 @@ def mirror_company_rows():
     try:
         import json
         with db_connect() as conn:
-            records=conn.execute("""select sheet_name,headers,rows from tracker_private.snapshots
-                where imported_at>now()-interval '8 hours'
-                and exists(select 1 from tracker_private.sync_runs where completed_at>now()-interval '8 hours')
+            records=conn.execute("""with latest as (select completed_at,sheet_count from tracker_private.sync_runs order by id desc limit 1)
+                select sheet_name,headers,rows from tracker_private.snapshots,latest
+                where imported_at=latest.completed_at and imported_at>now()-interval '8 hours'
+                and latest.sheet_count=(select count(*) from tracker_private.snapshots s where s.imported_at=latest.completed_at)
                 and (sheet_name='Companies' or headers=%s::jsonb)""",
                 (json.dumps(sheet.COMPANY_JOB_HEADERS),)).fetchall()
         tabs={name:(headers,rows) for name,headers,rows in records}
         if "Companies" not in tabs:return None
         _,companies=tabs["Companies"]
         names=list(dict.fromkeys(r[0].strip() for r in companies if r and r[0].strip() and (len(r)<5 or r[4].strip().upper()!="FALSE")))
-        if not names or any(n not in tabs or tabs[n][0]!=sheet.COMPANY_JOB_HEADERS for n in names):
-            return None
+        if not names:return None
+        # The full generation count is validated above; companies without worksheets are skipped as in Sheets.
+        names=[n for n in names if n in tabs and tabs[n][0]==sheet.COMPANY_JOB_HEADERS]
         return [(n,i,dict(zip(tabs[n][0],row))) for n in names for i,row in enumerate(tabs[n][1],2) if any(row)]
     except Exception:
         return None
@@ -390,7 +394,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized)):
     cachekey="saved" if saved else "jobs"
     with _lock:
         cached=_cache.get(cachekey)
-        if not saved and cached and time.monotonic()-cached[0]<120:return cached[1]
+        if not saved and cached and time.monotonic()-cached[0]<60:return cached[1]
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
@@ -470,7 +474,7 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
                     return {"saved":True,"tracking_status":body.tracking_status,"register_pending":False,"mirror_pending":True}
         except HTTPException:raise
         except Exception:raise HTTPException(503,"Status update unavailable; reload before retrying")
-    return {"saved":True,"tracking_status":body.tracking_status,"register_pending":not reg and body.tracking_status in TRACKED}
+    return {"saved":True,"tracking_status":body.tracking_status,"register_pending":False}
 
 dist=Path(__file__).resolve().parent / "frontend" / "dist"
 if dist.is_dir():
