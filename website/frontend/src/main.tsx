@@ -82,7 +82,26 @@ function App(){
  function cachedPage(v:string){const c=pageCache.current.get(pathFor(v));return c&&Date.now()-c.at<60000?c.data:null}
 
  useEffect(()=>{localStorage.setItem('jt-theme',dark?'dark':'light')},[dark]);
- useEffect(()=>{fetch('/api/session',{cache:'no-store'}).then(async r=>{if(r.ok)setToken((await r.json()).email);else if(r.status!==401)setError('Session unavailable. Try refreshing.');}).catch(()=>setError('Connection unavailable.')).finally(()=>setRestoring(false))},[]);
+ const [startupAttempt,setStartupAttempt]=useState(0);
+ useEffect(()=>{
+   const controller=new AbortController();
+   let timer:number|undefined;
+   const restore=async()=>{
+     for(let attempt=0;attempt<12&&!controller.signal.aborted;attempt++){
+       setStartupAttempt(attempt);
+       try{
+         const r=await fetch('/api/session',{cache:'no-store',signal:controller.signal});
+         if(controller.signal.aborted)return;
+         if(r.ok){setToken((await r.json()).email);setRestoring(false);return}
+         if(r.status===401){setRestoring(false);return}
+       }catch{if(controller.signal.aborted)return}
+       await new Promise<void>(resolve=>{timer=window.setTimeout(resolve,5000)});
+     }
+     if(!controller.signal.aborted){setError('Server is taking longer than expected. Reload to try again.');setRestoring(false)}
+   };
+   void restore();
+   return()=>{controller.abort();window.clearTimeout(timer)};
+ },[]);
  useEffect(()=>{if(token||restoring)return;let stopped=false;let timer:number|undefined;fetch('/api/config').then(r=>r.json()).then(c=>{if(stopped)return;if(!c.google_client_id){setError('Google sign-in is not configured. Contact the site administrator.');return}let tries=0;const start=()=>{if(stopped)return;const g=window.google?.accounts.id;if(!g||!login.current){if(++tries<80)timer=window.setTimeout(start,250);else setError('Google sign-in could not load. Reload the page.');return}g.initialize({client_id:c.google_client_id,callback:async r=>{setError('');try{const x=await api('/api/session',{method:'POST',body:JSON.stringify({credential:r.credential})});setToken(x.email)}catch(e){setError(e instanceof Error?e.message:'Sign-in failed')}}});login.current.replaceChildren();g.renderButton(login.current,{theme:'outline',size:'large',text:'signin_with'});};start()}).catch(()=>setError('Cannot connect to the website API.'));return()=>{stopped=true;window.clearTimeout(timer)}},[token,restoring]);
  async function api(path:string,init:RequestInit={},signal?:AbortSignal){const r=await fetch(path,{...init,signal,credentials:'same-origin',cache:'no-store',headers:{...init.headers,'Content-Type':'application/json'}});if(r.status===401){clearPages();setToken('');setData(null);setEdit(null);setDetail(null);throw Error('Please sign in again.')}if(!r.ok){const x=await r.json().catch(()=>({}));throw Error(typeof x.detail==='string'?x.detail:'Request failed')}return r.json()}
  useEffect(()=>{if(!token)return;const c=new AbortController();const key=pathFor(view);const epoch=cacheEpoch.current;const previous=pageCache.current.get(key)?.data||null;setLoading(true);setData(previous);setError('');api(key,{},c.signal).then((d:Data)=>{if(!c.signal.aborted&&epoch===cacheEpoch.current){pageCache.current.set(key,{data:d,at:Date.now()});setData(d);setDetail(old=>old?.job_key?(d.rows.find(r=>r.job_key===old.job_key&&r.company===old.company)||null):old)}}).catch(e=>{if(!c.signal.aborted&&epoch===cacheEpoch.current)setError(e.message)}).finally(()=>{if(!c.signal.aborted)setLoading(false)});return()=>c.abort()},[token,view,revision,view==='jobs'?pathFor(view):'']);
@@ -112,7 +131,7 @@ function App(){
  function switchView(v:string){if(v===view||saving||edit)return;setData(v==='jobs'?null:cachedPage(v));setLoading(true);setView(v);setQuery('');setCompany('');setStatus('');setPage(0);setEdit(null);setDetail(null);setLocation('');setSort('default');setNotice('')}
  async function save(){if(!edit)return;setSaving(true);setError('');try{const original=rows.find(r=>r.job_key===edit.job_key);const patch=Object.fromEntries(fields.filter(f=>(edit[f]||'')!==(original?.[f]||'')).map(f=>[f,edit[f]||'']));if(!Object.keys(patch).length){setEdit(null);return}await api('/api/applications',{method:'PATCH',body:JSON.stringify({job_key:edit.job_key,fields:patch})});clearPages();setData(d=>d?{...d,rows:d.rows.map(r=>r.job_key===edit.job_key?{...r,...patch}:r)}:d);setEdit(null);setRevision(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Save failed')}finally{setSaving(false)}}
  async function changeStatus(r:Row,next:string){if(saving||loading)return;setSaving(true);setError('');setNotice('');try{const result=await api('/api/jobs/status',{method:'PATCH',body:JSON.stringify({company:r.company,job_key:r.job_key,expected_status:r.tracking_status||'New',tracking_status:next})});clearPages();setDetail(null);setPage(0);setRevision(v=>v+1);setNotice(result.register_pending?'Saved to Sheets. Application register updates on the next scheduled sync.':'Status saved to Google Sheets.')}catch(e){setError(e instanceof Error?e.message:'Update failed')}finally{setSaving(false)}}
- if(restoring)return <main className="signin"><p>Restoring secure session…</p></main>;
+ if(restoring)return <main className="signin"><section className="panel" role="status"><div className="brand">JT / Job Tracker</div><h1>Getting your workspace ready</h1><p>{startupAttempt>1?"The free server is waking up. This may take a minute.":"Connecting securely…"}</p><progress aria-label="Connecting to Job Tracker"/></section></main>;
  if(!token)return <main className="signin"><section className="panel"><div className="brand">JT / Job Tracker</div><h1>Your next opportunity starts here.</h1><p>Private access to your job search and applications.</p><div ref={login}/>{error&&<p role="alert" className="error">{error}</p>}</section></main>;
  const icons:Record<string,string>={matches:'✧',jobs:'⌕',saved:'☆',digest:'▤',applications:'▣',board:'▥',insights:'◈',analytics:'▧',followups:'◷',audit:'✓',unknown:'?'};
  const canTrack=['jobs','saved'].includes(view);
