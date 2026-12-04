@@ -1,4 +1,4 @@
-"""Throttle Sheets requests and retry explicit quota rejections only."""
+"""Throttle Sheets requests and retry quota rejections and safe transient failures."""
 import random
 import time
 from gspread.http_client import HTTPClient
@@ -17,8 +17,14 @@ class QuotaHTTPClient(HTTPClient):
             try:
                 return super().request(*args, **kwargs)
             except APIError as exc:
-                if exc.response.status_code != 429 or attempt == 5:
+                status = exc.response.status_code
+                method = str(args[0] if args else kwargs.get("method", "")).lower()
+                url = str(args[1] if len(args)>1 else kwargs.get("endpoint", ""))
+                # Reads, exact range overwrites and clears are repeatable.
+                # Never blindly replay append/create or arbitrary batch writes.
+                safe = method in ("get", "put") or (method == "post" and url.endswith(":clear"))
+                if attempt == 5 or (status != 429 and not (safe and status in (500,502,503,504))):
                     raise
-                delay = min(120, 60 * 2**attempt) + random.uniform(0, 2)
-                print(f"Sheets quota reached; retrying in {delay:.0f}s", flush=True)
+                delay = (min(120, 60 * 2**attempt) if status == 429 else min(30, 2**attempt)) + random.uniform(0, 2)
+                print(f"Sheets HTTP {status}; retrying in {delay:.0f}s", flush=True)
                 time.sleep(delay)
