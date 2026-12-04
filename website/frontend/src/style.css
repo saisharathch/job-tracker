@@ -126,3 +126,65 @@
  .workspace .overlay .panel{max-height:calc(100dvh - 24px);overflow-y:auto;max-width:100%;box-sizing:border-box}
  .workspace footer button{min-height:44px}
 }
+
+/* Adaptive workspace: narrow phones through ultrawide displays. */
+.workspace{min-height:100dvh}
+.workspace .contentlayout,.workspace .results,.workspace .cards,.workspace .board,.workspace .lane{min-width:0;max-width:100%}
+.workspace .toolbar,.workspace header,.workspace .actions{min-width:0;flex-wrap:wrap}
+.workspace .filters{min-width:0}
+.workspace .jobidentity>span:last-child{min-width:0}
+.workspace .jobmeta,.workspace .detailpane,.workspace .notice,.workspace .error{overflow-wrap:anywhere}
+.workspace .applylink{display:inline-flex;align-items:center;justify-content:center}
+.workspace .overlay{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+.workspace .overlay .panel{min-width:0;max-height:100%;overscroll-behavior:contain}
+.workspace .overlay input,.workspace .overlay textarea,.workspace .overlay select{width:100%;max-width:100%}
+.signin{min-height:100dvh;padding:clamp(12px,4vw,40px)}
+.signin .panel{width:min(100%,480px);min-width:0;padding:clamp(18px,5vw,40px);overflow-wrap:anywhere}
+.signin h1{font-size:clamp(23px,5vw,32px)}
+.signin progress{width:100%;accent-color:#176c60}
+@media(min-width:761px) and (max-width:1100px){
+ .workspace,.workspace.collapsed{grid-template-columns:86px minmax(0,1fr)}
+ .workspace .navlabel,.workspace .navgroup,.workspace .brand>span:nth-child(2){display:none}
+ .workspace nav button{justify-content:center;padding:10px}
+ .workspace aside>button{padding:8px 4px;overflow-wrap:anywhere;font-size:12px}
+ .workspace main{padding-inline:16px}
+ .workspace .topbar{margin-inline:-16px;padding-inline:16px}
+ .workspace .contentlayout.hasdetail{grid-template-columns:minmax(0,1fr)}
+ .workspace .detailpane{position:fixed;inset:0 0 0 auto;z-index:15;width:min(100%,480px);max-height:100dvh;border-radius:0;box-shadow:-15px 0 60px #0004}
+}
+@media(max-width:760px){
+ .workspace aside{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
+ .workspace main{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+ .workspace .topbar input{flex:1;width:0}
+ .workspace .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .workspace .filters>*{width:100%;min-width:0}
+ .workspace .toggle{flex-wrap:wrap}
+ .workspace .jobidentity{min-height:44px}
+ .workspace .detailpane .actions{bottom:0}
+ .workspace .overlay .panel{padding:16px}
+ .workspace .overlay button,.workspace .lane select,.workspace .lane button,.workspace aside>button{min-height:44px}
+ .workspace .lane select{font-size:16px}
+}
+@media(max-width:360px){
+ .workspace .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .workspace .metrics section:last-child{grid-column:1/-1}
+ .workspace .filters{grid-template-columns:minmax(0,1fr)}
+ .workspace .cards.list .actions>*{flex:1 1 100%}
+}
+@media(max-height:500px) and (orientation:landscape){
+ .workspace aside{position:static;height:auto}
+ .workspace .detailpane{max-height:100dvh}
+ .signin{align-items:start}
+}
+@media(min-width:1600px){
+ .workspace main{max-width:1920px;margin-inline:auto;padding-inline:32px}
+ .workspace .topbar{margin-inline:-32px;padding-inline:32px}
+ .workspace .cards.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+}
+@media(pointer:coarse){
+ .workspace button,.workspace .applylink,.workspace select{min-height:44px}
+ .workspace .jobidentity{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+ .workspace *,.signin *{scroll-behavior:auto!important}
+}
