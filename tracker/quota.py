@@ -23,6 +23,12 @@ class QuotaHTTPClient(HTTPClient):
                 # Reads, exact range overwrites and clears are repeatable.
                 # Never blindly replay append/create or arbitrary batch writes.
                 safe = method in ("get", "put") or (method == "post" and url.endswith(":clear"))
+                # Only replay batch operations that set explicit formatting or validation.
+                body = kwargs.get("json")
+                requests = body.get("requests") if isinstance(body, dict) else None
+                if method == "post" and url.endswith(":batchUpdate") and isinstance(requests,list) and requests:
+                    safe = all(isinstance(r,dict) and len(r)==1 and next(iter(r)) in
+                               ("repeatCell","setDataValidation") for r in requests)
                 if attempt == 5 or (status != 429 and not (safe and status in (500,502,503,504))):
                     raise
                 delay = (min(120, 60 * 2**attempt) if status == 429 else min(30, 2**attempt)) + random.uniform(0, 2)

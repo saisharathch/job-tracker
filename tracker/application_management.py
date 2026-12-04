@@ -127,11 +127,18 @@ def sync(sh):
     follow,stats=views(rows,today)
     sheet.refresh_view(sh,"Application Follow-ups",FOLLOWUP_HEADERS,follow)
     sheet.refresh_view(sh,"Application Analytics",STATS_HEADERS,stats)
-    for name,headers in (("Application Tracker",HEADERS),("Application Follow-ups",FOLLOWUP_HEADERS),("Application Analytics",STATS_HEADERS)):
-        ws=sh.worksheet(name); ws.show(); ws.freeze(rows=1)
-        ws.format("A1:"+rowcol_to_a1(1,len(headers)),{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"})
-    register.format("H2:L"+str(register.row_count),{"backgroundColor":{"red":.91,"green":.96,"blue":1}})
-    sh.batch_update({"requests":[{"setDataValidation":{"range":{"sheetId":register.id,"startRowIndex":1,"startColumnIndex":8,"endColumnIndex":9},"rule":{"condition":{"type":"ONE_OF_LIST","values":[{"userEnteredValue":s} for s in STAGES]},"strict":False,"showCustomUi":True}}}]})
+    # Presentation and dropdown setup are nonessential to successful data sync.
+    from gspread.exceptions import APIError
+    try:
+        for name,headers in (("Application Tracker",HEADERS),("Application Follow-ups",FOLLOWUP_HEADERS),("Application Analytics",STATS_HEADERS)):
+            ws=sh.worksheet(name); ws.show(); ws.freeze(rows=1)
+            ws.format("A1:"+rowcol_to_a1(1,len(headers)),{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"})
+        register.format("H2:L"+str(register.row_count),{"backgroundColor":{"red":.91,"green":.96,"blue":1}})
+        sh.batch_update({"requests":[{"setDataValidation":{"range":{"sheetId":register.id,"startRowIndex":1,"startColumnIndex":8,"endColumnIndex":9},"rule":{"condition":{"type":"ONE_OF_LIST","values":[{"userEnteredValue":s} for s in STAGES]},"strict":False,"showCustomUi":True}}}]})
+    except APIError as exc:
+        if exc.response.status_code not in (429,500,502,503,504):
+            raise
+        print(f"::warning::Application Tracker formatting deferred (Sheets HTTP {exc.response.status_code}); data refresh completed",flush=True)
     print(f"Application management: {len(rows)} tracked, {len(new)} added, {len(follow)} follow-ups/interviews",flush=True)
 
 if __name__=="__main__": sync(sheet.connect())
