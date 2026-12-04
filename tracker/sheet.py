@@ -247,10 +247,18 @@ def refresh_view(sh, name, headers, rows):
     ws = _get_or_create(sh, name, headers)
     if ws.row_values(1) != headers:
         raise ValueError(f"Unexpected header in {name}")
-    ws.clear()
-    if len(rows) + 1 > ws.row_count:
-        ws.resize(rows=len(rows) + 100)
-    ws.update([headers] + rows, "A1", value_input_option="RAW")
+    # Replace derived report values in one atomic Sheets batch, not clear then write.
+    # updateCells clears uncovered userEnteredValue fields inside the specified range.
+    values = [headers] + list(rows)
+    end_row = max(ws.row_count, len(values))
+    requests = []
+    if end_row > ws.row_count:
+        requests.append({"updateSheetProperties":{"properties":{"sheetId":ws.id,"gridProperties":{"rowCount":end_row}},"fields":"gridProperties.rowCount"}})
+    requests.append({"updateCells":{"range":{"sheetId":ws.id,"startRowIndex":0,"endRowIndex":end_row,
+        "startColumnIndex":0,"endColumnIndex":ws.col_count},
+        "rows":[{"values":[{"userEnteredValue":({"boolValue":v} if isinstance(v,bool) else {"numberValue":v} if isinstance(v,(int,float)) else {"stringValue":str(v)})} if v is not None else {} for v in row]} for row in values],
+        "fields":"userEnteredValue"}})
+    sh.batch_update({"requests":requests})
 
 
 def format_company(sh, ws):
