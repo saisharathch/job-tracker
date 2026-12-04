@@ -111,7 +111,8 @@ def same_origin(request):
     # All browser writes require an explicit same-origin request.
     origin=request.headers.get("origin","")
     expected=os.getenv("WEBSITE_ORIGIN","https://private-job-tracker.onrender.com")
-    if origin!=expected:
+    allowed_origins={expected, "https://private-job-tracker.onrender.com"}
+    if origin not in allowed_origins:
         raise HTTPException(403,"Cross-origin request rejected")
 
 def authorized(request:Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
