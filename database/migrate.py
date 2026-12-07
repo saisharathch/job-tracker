@@ -92,13 +92,35 @@ def connection_hint(exc):
 def digest(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
+SOURCE_BATCH=6
+
+def source_values(sh):
+    """Fetch small groups of sheets; preserve get_all_values' rectangular shape."""
+    tabs=sh.worksheets()
+    for offset in range(0,len(tabs),SOURCE_BATCH):
+        chunk=tabs[offset:offset+SOURCE_BATCH]
+        # Quote titles, including apostrophes and names that look like cell ranges.
+        ranges=["'"+ws.title.replace("'","''")+"'" for ws in chunk]
+        response=sh.values_batch_get(ranges,params={"valueRenderOption":"FORMATTED_VALUE","majorDimension":"ROWS"})
+        entries=response.get("valueRanges",[])
+        if len(entries)!=len(chunk):
+            raise ValueError("Incomplete snapshot source batch")
+        for ws,entry in zip(chunk,entries):
+            vals=entry.get("values")
+            if not vals:
+                # Preserve the prior library behavior for genuinely empty sheets.
+                vals=ws.get_all_values()
+            else:
+                width=max(len(row) for row in vals)
+                vals=[list(row)+[""]*(width-len(row)) for row in vals]
+            yield ws.title,vals
+
 def collect(sh):
     snapshots={};jobs={};apps={}
-    for ws in sh.worksheets():
-        vals=ws.get_all_values()
+    for name,vals in source_values(sh):
         if not vals:continue
         headers,rows=vals[0],vals[1:]
-        if ws.title=="Application Tracker":
+        if name=="Application Tracker":
             if headers!=am.HEADERS:raise ValueError("Application schema mismatch")
             for raw in rows:
                 if not any(raw):continue
@@ -108,10 +130,10 @@ def collect(sh):
         if headers==sheet.COMPANY_JOB_HEADERS:
             for raw in rows:
                 if not any(raw):continue
-                row=dict(zip(headers,raw));key=(ws.title,row.get("job_key"))
+                row=dict(zip(headers,raw));key=(name,row.get("job_key"))
                 if not key[1] or key in jobs:raise ValueError("Missing or duplicate company job key")
                 jobs[key]=row
-        snapshots[ws.title]=(headers,rows)
+        snapshots[name]=(headers,rows)
     if "Application Tracker" not in snapshots or not jobs:raise ValueError("Incomplete source")
     return snapshots,jobs,apps
 
@@ -141,6 +163,25 @@ def write_snapshots(cur, snapshots):
         digest=excluded.digest,imported_at=now()""",
         ((name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows]))
          for name,(headers,rows) in snapshots.items()))
+
+def write_incremental_snapshots(cur, snapshots):
+    """Reuse unchanged JSON, but include every current sheet in this generation."""
+    cur.execute("select sheet_name,digest,row_count from tracker_private.snapshots")
+    prior={name:(d,count) for name,d,count in cur.fetchall()}
+    unchanged=[]
+    changed={}
+    for name,(headers,rows) in snapshots.items():
+        if prior.get(name)==(digest([headers,rows]),len(rows)):
+            unchanged.append(name)
+        else:
+            changed[name]=(headers,rows)
+    if changed:
+        write_snapshots(cur,changed)
+    if unchanged:
+        cur.execute("""update tracker_private.snapshots set imported_at=now()
+            where sheet_name=any(%s)""",(unchanged,))
+    return len(changed),len(unchanged)
+
 
 def validate_snapshots(cur, snapshots):
     names=list(snapshots)
@@ -184,10 +225,19 @@ def sync():
             cur.execute("select pg_database_size(current_database())")
             if cur.fetchone()[0]>300*1024*1024:raise ValueError("Database storage guard")
             ensure_query_indexes(cur)
-            write_snapshots(cur,snapshots)
+            changed,reused=write_incremental_snapshots(cur,snapshots)
             upsert_jobs(cur,((company,key,row) for (company,key),row in jobs.items()))
             upsert_applications(cur,apps.items())
-            validate_snapshots(cur,snapshots)
+            try:
+                validate_snapshots(cur,snapshots)
+            except ValueError:
+                # A stored digest may be inconsistent with its payload. Repair
+                # from the authoritative source, then validate again or roll back.
+                print("Incremental validation mismatch; rewriting source snapshots",flush=True)
+                write_snapshots(cur,snapshots)
+                validate_snapshots(cur,snapshots)
+                changed,reused=len(snapshots),0
+            print(f"Snapshot payloads written: {changed}; reused: {reused}",flush=True)
             cur.execute("insert into tracker_private.sync_runs(sheet_count,job_count,application_count,payload_bytes) values(%s,%s,%s,%s)",(len(snapshots),len(jobs),len(apps),size))
             cur.execute("delete from tracker_private.sessions where expires_at<=now()")
             cur.execute("delete from tracker_private.sync_runs where completed_at<now()-interval '90 days'")

@@ -115,13 +115,13 @@ def ensure_tabs(sh):
     return legacy, companies, log
 
 
-def company_tab(sh, name):
+def company_tab(sh, name, known_tabs=None):
     import re
     import gspread
     if not name or len(name) > 100 or re.search(r"[:\\/?*\[\]]", name) or name.casefold() in {"jobs", "companies", "run log", "dashboard", "recent jobs", "company catalog", "recruiters", "today’s actions", "today's actions", "outreach", "sponsorship history", "recruiter log", "applied jobs", "follow ups"}:
         raise ValueError(f"Invalid or reserved company tab name: {name!r}")
     try:
-        ws = sh.worksheet(name)
+        ws = known_tabs[name] if known_tabs is not None and name in known_tabs else sh.worksheet(name)
     except gspread.WorksheetNotFound:
         ws = _get_or_create(sh, name, COMPANY_JOB_HEADERS)
         col = COMPANY_JOB_HEADERS.index("tracking_status")
@@ -132,9 +132,11 @@ def company_tab(sh, name):
                                    "values": [{"userEnteredValue": v} for v in config.TRACKING_STATUSES]},
                      "showCustomUi": True, "strict": False}}}]})
         ws.set_basic_filter()
-    if ws.row_values(1) == OLD_COMPANY_HEADERS:
+    header = ws.row_values(1)
+    if header == OLD_COMPANY_HEADERS:
         ws.insert_cols([EXTRA_HEADERS], col=21, value_input_option="RAW")
-    if ws.row_values(1) != COMPANY_JOB_HEADERS:
+        header = ws.row_values(1)
+    if header != COMPANY_JOB_HEADERS:
         raise ValueError(f"Header mismatch in {name}; no rows overwritten")
     return ws
 
@@ -150,8 +152,16 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         names[name.casefold()] = name
     stats = {"new": 0, "still_active": 0, "closed": 0}
     summary, recent, actions, applied = [], [], [], []
+    # Reuse one worksheet directory and one formatting metadata read per run.
+    known_tabs = {ws.title: ws for ws in sh.worksheets()}
+    meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats,basicFilter)"})
+    by_id = {x["properties"]["sheetId"]: x for x in meta.get("sheets", [])}
+    by_company = {}
+    for key, row in current.items():
+        by_company.setdefault(row["company"].casefold(), {})[key] = row
+    changed_cells = 0
     for name in names.values():
-        ws = company_tab(sh, name)
+        ws = company_tab(sh, name, known_tabs)
         def read_company_rows():
             return [(i, dict(zip(COMPANY_JOB_HEADERS, list(v) + [""] * len(COMPANY_JOB_HEADERS))))
                     for i, v in enumerate(ws.get_all_values()[1:], start=2)]
@@ -165,7 +175,7 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         if seeds:
             apply_changes(ws, [], seeds, COMPANY_JOB_HEADERS)
             existing = read_company_rows()
-        matches = {k: v for k, v in current.items() if v["company"].casefold() == name.casefold()}
+        matches = by_company.get(name.casefold(), {})
         safe = {name} if name in (complete or set()) else set()
         # A posting still on the board but no longer matching is not expired.
         candidates = [(n, row) for n, row in existing if row.get("job_key") in matches or row.get("job_key") not in (observed or set())]
@@ -175,8 +185,8 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
                     and row.get('status') != 'Excluded']
         excluded_keys = {row['job_key'] for _, row in excluded}
         updates = [(n,row) for n,row in updates if row.get('job_key') not in excluded_keys] + excluded
-        apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS)
-        if existing or appends:
+        changed_cells += apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS, existing=existing)
+        if (existing or appends) and needs_posting_sort(existing, updates, appends):
             ws.sort((1, "des"), range=f"A2:Y{max(2, len(existing) + len(appends) + 1)}")
         rows = {row["job_key"]: row for _, row in existing if row.get("job_key")}
         for _, row in updates:
@@ -201,10 +211,12 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         for row in active:
             if needs_application(row):
                 actions.append(rank_job(row, now))
-        filter_unapplied(sh, ws)
-        format_company(sh, ws)
+        metadata = by_id.get(ws.id)
+        filter_unapplied(sh, ws, metadata)
+        format_company(sh, ws, metadata)
         for key in stats:
             stats[key] += counts[key]
+    print(f"Incremental company publication: {changed_cells} scraper cells changed", flush=True)
     refresh_view(sh, "Dashboard", ["company","total","active","new_this_run","applied","closed"], summary)
     refresh_view(sh, "Recent jobs", ["posted_date","company","title","location","tech_stack","sponsorship","job_url","tracking_status"], sorted(recent, reverse=True))
     refresh_view(sh, "Applied jobs", APPLIED_HEADERS, sorted(applied, key=lambda r: r[0], reverse=True))
@@ -232,16 +244,89 @@ def read_jobs(ws):
     return [(i, row_to_dict(v)) for i, v in enumerate(vals, start=2)]
 
 
-def apply_changes(ws, updates, appends, headers=HEADERS):
-    scraper_cols = [h for h in headers if h in SCRAPER_COLS or h in EXTRA_HEADERS]
+def _cell_text(value):
+    # Sheets get_all_values returns formatted strings, including booleans.
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    return str(value)
+
+
+def plan_cell_updates(updates, existing, headers):
+    """Return contiguous changed scraper ranges; never touch manual columns."""
     from gspread.utils import rowcol_to_a1
-    last = rowcol_to_a1(1, len(scraper_cols))[:-1]          # column letter of last scraper col
-    data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, scraper_cols)]}
-            for n, row in updates]
+    previous = dict(existing)
+    data = []
+    # Merge consecutive columns of each changed row, then adjacent rows with
+    # the same column span. The source value, including explicit blanks, wins.
+    blocks = {}
+    for n, row in updates:
+        old = previous.get(n)
+        if old is None:
+            raise ValueError("Missing original row for incremental update")
+        runs = []
+        for i, field in enumerate(headers, 1):
+            if field not in SCRAPER_COLS and field not in EXTRA_HEADERS:
+                continue
+            value = row.get(field, "")
+            if _cell_text(value) == _cell_text(old.get(field, "")):
+                continue
+            if runs and runs[-1][1] == i - 1:
+                start, _, values = runs[-1]
+                runs[-1] = (start, i, values + [value if value is not None else ""])
+            else:
+                runs.append((i, i, [value if value is not None else ""]))
+        for first, last, values in runs:
+            blocks.setdefault((first, last), []).append((n, values))
+    for (first, last), entries in blocks.items():
+        first_row = last_row = None
+        values = []
+        for n, cells in sorted(entries):
+            if last_row is not None and n != last_row + 1:
+                data.append({"range": f"{rowcol_to_a1(first_row, first)}:{rowcol_to_a1(last_row, last)}", "values": values})
+                values = []
+            if not values:
+                first_row = n
+            last_row = n
+            values.append(cells)
+        if values:
+            data.append({"range": f"{rowcol_to_a1(first_row, first)}:{rowcol_to_a1(last_row, last)}", "values": values})
+    return data
+
+
+def needs_posting_sort(existing, updates, appends):
+    if appends:
+        return True
+    previous = dict(existing)
+    if any(_cell_text(row.get("posted_date", "")) != _cell_text(previous[n].get("posted_date", "")) for n, row in updates):
+        return True
+    # Only skip sorting when the existing order is visibly correct for ISO dates.
+    dates = [_cell_text(row.get("posted_date", "")) for _, row in existing]
+    for value in dates:
+        if value:
+            try:
+                if datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d") != value:
+                    return True
+            except ValueError:
+                return True
+    return dates != sorted(dates, reverse=True)
+
+
+def apply_changes(ws, updates, appends, headers=HEADERS, *, existing=None):
+    if existing is None:
+        scraper_cols = [h for h in headers if h in SCRAPER_COLS or h in EXTRA_HEADERS]
+        from gspread.utils import rowcol_to_a1
+        last = rowcol_to_a1(1, len(scraper_cols))[:-1]
+        data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, scraper_cols)]}
+                for n, row in updates]
+    else:
+        data = plan_cell_updates(updates, existing, headers)
     for i in range(0, len(data), 500):
         ws.batch_update(data[i:i + 500], value_input_option="RAW")
     if appends:
         ws.append_rows([dict_to_list(r, headers) for r in appends], value_input_option="RAW")
+    return sum(len(row) for entry in data for row in entry["values"])
 
 def refresh_view(sh, name, headers, rows):
     ws = _get_or_create(sh, name, headers)
@@ -261,13 +346,15 @@ def refresh_view(sh, name, headers, rows):
     sh.batch_update({"requests":requests})
 
 
-def format_company(sh, ws):
+def format_company(sh, ws, metadata=None):
     # Install rules once; ISO source dates are stored as text.
     if getattr(ws, "_properties", {}).get("gridProperties", {}).get("frozenRowCount", 0) != 1:
         ws.freeze(rows=1)
     # Conditional formatting is installed only when absent.
-    meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
-    existing = next((x.get("conditionalFormats", []) for x in meta.get("sheets", []) if x["properties"]["sheetId"] == ws.id), [])
+    if metadata is None:
+        meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
+        metadata = next((x for x in meta.get("sheets", []) if x["properties"]["sheetId"] == ws.id), {})
+    existing = metadata.get("conditionalFormats", [])
     if existing:
         return
     requests = []
@@ -308,13 +395,23 @@ def is_applied(row):
 def needs_application(row):
     return str(row.get("tracking_status", "")).strip().casefold() in {"", "new", "interested"}
 
-def filter_unapplied(sh, ws):
+def filter_unapplied(sh, ws, metadata=None):
     # A filter hides completed applications without deleting any data or notes.
     index = COMPANY_JOB_HEADERS.index("tracking_status")
-    sh.batch_update({"requests": [{"setBasicFilter": {"filter": {
+    target = {
         "range": {"sheetId": ws.id, "startRowIndex": 0, "startColumnIndex": 0,
                   "endColumnIndex": len(COMPANY_JOB_HEADERS)},
         "filterSpecs": [{"columnIndex": index, "filterCriteria": {"hiddenValues": [
             "Applied", "Interview", "Offer", "Rejected", "Accepted", "Withdrawn", "Ignore"
         ]}}, {"columnIndex": COMPANY_JOB_HEADERS.index("status"), "filterCriteria": {"hiddenValues": ["Excluded"]}}]
-    }}}]})
+    }
+    existing = (metadata or {}).get("basicFilter", {})
+    # The API may return legacy criteria alongside filterSpecs. Only skip when
+    # the exact desired range and criteria are present and no sort is configured.
+    current_range=dict(existing.get("range", {}))
+    current_range.setdefault("startRowIndex", 0)
+    current_range.setdefault("startColumnIndex", 0)
+    if (current_range == target["range"] and not existing.get("sortSpecs")
+            and existing.get("filterSpecs") == target["filterSpecs"]):
+        return
+    sh.batch_update({"requests": [{"setBasicFilter": {"filter": target}}]})
