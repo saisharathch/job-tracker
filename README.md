@@ -267,3 +267,15 @@ Discovery Audit and Discovery Exclusions report direct collection evidence and p
 - Existing cron schedules, free hosting, request budgets and secrets remain unchanged.
 
 After merge, check the existing collection workflow logs for `Incremental company publication` and the shadow sync logs for `Snapshot payloads written` and `reused`. Counts describe work avoided, not measured latency. Verify new/closed jobs, application notes/status, and the website's last successful synchronization timestamp.
+
+
+### Website Phase 16 — Application planner
+
+Open **Application planner** under TRACK. It uses the same authenticated, uncached Application Tracker endpoint as Applications and the board. No new view endpoint, database table, dependency, scheduled workflow, notification permission or paid hosting is needed. Counts are computed in the browser from the current register, independently of the scheduled analytics/follow-up worksheets.
+
+- Overview: current status pipeline, active applications, due/overdue follow-ups, interviews through the next seven days (including today), suggested follow-ups and applications dated within the last seven/30 calendar days (including today). UTC date-only calculations match the tracker schedule; invalid/missing dates are not guessed. Counts are global; search and filters affect the action queue only.
+- Action queue: due/overdue follow-ups, suggested follow-ups after seven days for Applied jobs with no follow-up date, upcoming interviews, past interviews requiring review, and scheduled follow-ups. Only Applied, Interview and Offer statuses are actionable. Completed interview stages suppress interview reminders. Select Interviews, Follow-ups or All reminders to see later dates.
+- Edit an application directly from a reminder. The date shortcuts set a draft follow-up date seven days from today or clear it; save explicitly to persist. Clearing a follow-up for an older Applied job can cause a suggested reminder to reappear. Past interview reminders disappear when the date is cleared or the stage is marked Completed. These are in-app reminders, not email or push alerts.
+- Website edits now send the original values of changed columns. If those cells have changed before the server reads the register, the server rejects the stale edit (409) without overwriting them. Cancel, reload and review before editing again. Other columns remain untouched. This is an optimistic conflict check, not an atomic Google Sheets compare-and-swap for external concurrent edits; legacy clients without expected values remain supported.
+
+After merge, open the deployed website and verify the planner on desktop and mobile. Using an existing application, set a follow-up date via the editor, save, and verify the corresponding queue entry after refresh. Compare the pipeline counts with the application register; move a completed application to its correct status and confirm it no longer generates reminders. The existing scheduled workflows and free tiers remain unchanged.

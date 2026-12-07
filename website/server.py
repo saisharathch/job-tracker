@@ -387,6 +387,7 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
 class ApplicationPatch(BaseModel):
     job_key: str
     fields: dict[str,str]
+    expected_fields: dict[str,str] | None = None
 
 MANUAL_FIELDS=set(am.HEADERS[7:12])
 
@@ -405,6 +406,8 @@ def validate_patch(fields):
 def update_application(body: ApplicationPatch,user=Depends(authorized)):
     global _mirror_disabled_until
     validate_patch(body.fields)
+    if body.expected_fields is not None and set(body.expected_fields)!=set(body.fields):
+        raise HTTPException(422,"Expected fields must match the edited fields")
     with _lock:
         try:
             with synchronized_write() as conn:
@@ -415,6 +418,10 @@ def update_application(body: ApplicationPatch,user=Depends(authorized)):
                 rows=[n for n,r in enumerate(values[1:],2) if r and r[0]==body.job_key]
                 if not body.job_key or len(rows)!=1:
                     raise HTTPException(409,"Application not uniquely identified")
+                if body.expected_fields is not None:
+                    current=dict(zip(am.HEADERS,values[rows[0]-1]))
+                    if any(current.get(k,"")!=v for k,v in body.expected_fields.items()):
+                        raise HTTPException(409,"Application changed since you opened it. Cancel, reload and review before editing again.")
                 from gspread.utils import rowcol_to_a1
                 patches=[{"range":rowcol_to_a1(rows[0],am.HEADERS.index(k)+1),"values":[[v]]} for k,v in body.fields.items()]
                 invalidate_mirror(conn)
