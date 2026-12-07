@@ -204,3 +204,23 @@
  .workspace .advancedgrid select{font-size:16px}
  .workspace .searchpresets button{flex:1 1 auto}
 }
+
+/* Phase 16: the planner reuses the fresh application register. */
+.workspace .planner{display:grid;gap:14px;min-width:0}
+.workspace .plannerpanel{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid var(--border);background:var(--panel);border-radius:10px}
+.workspace .plannerpanel h2,.workspace .plannerpanel h3{margin:0}
+.workspace .plannerstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.workspace .plannerstats>div,.workspace .plannerpipeline>div{background:var(--soft);border-radius:8px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.workspace .plannerstats strong{display:block;font-size:25px;margin-top:4px}
+.workspace .plannerpipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:8px}
+.workspace .plannerpipeline>div{display:flex;justify-content:space-between;gap:8px;font-size:13px;flex-wrap:wrap}
+.workspace .plannerqueue{display:grid;gap:8px}
+.workspace .plannerqueue article{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:12px;border-radius:8px}
+.workspace .plannerqueue article>div{min-width:0;overflow-wrap:anywhere}
+.workspace .plannerqueue h3{font-size:16px;margin:8px 0 2px}
+.workspace .plannerbadge{display:inline-block;font-size:12px;padding:4px 8px;border-radius:6px;background:#d8f4e9;color:#075c49}
+.workspace .plannerbadge[data-kind="overdue"],.workspace .plannerbadge[data-kind="past-interview"]{background:#fce0e0;color:#8a2533}
+.workspace .plannerbadge[data-kind="due"],.workspace .plannerbadge[data-kind="suggested"]{background:#fff0cf;color:#77510b}
+.workspace .plannerdate{font-size:13px;margin-top:5px}
+.workspace .plannerquick{justify-content:flex-start}
+@media(max-width:480px){.workspace .plannerpanel{padding:10px}.workspace .plannerstats{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace .plannerqueue article{align-items:stretch;flex-direction:column}.workspace .plannerqueue button,.workspace .plannerquick button{min-height:44px;width:100%}}

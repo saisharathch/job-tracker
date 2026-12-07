@@ -76,6 +76,35 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(response.status_code,200)
             ws.batch_update.assert_called_once_with([{"range":"L2","values":[["=literal"]]}],value_input_option="RAW")
 
+    def test_stale_application_patch_rejected(self):
+        with patch.object(server.sheet,"connect") as connect:
+            ws=connect.return_value.worksheet.return_value
+            row=["a"]+[""]*10+["updated elsewhere"]
+            ws.get_all_values.return_value=[HEADERS,row]
+            response=self.client.patch("/api/applications",headers=self.headers,json={
+                "job_key":"a","fields":{"application_notes":"my change"},
+                "expected_fields":{"application_notes":"old notes"}})
+            self.assertEqual(response.status_code,409)
+            ws.batch_update.assert_not_called()
+
+    def test_expected_fields_only_check_changed_columns(self):
+        with patch.object(server.sheet,"connect") as connect:
+            ws=connect.return_value.worksheet.return_value
+            row=["a"]+[""]*10+["updated elsewhere"]
+            ws.get_all_values.return_value=[HEADERS,row]
+            response=self.client.patch("/api/applications",headers=self.headers,json={
+                "job_key":"a","fields":{"follow_up_date":"2026-12-07"},
+                "expected_fields":{"follow_up_date":""}})
+            self.assertEqual(response.status_code,200)
+            ws.batch_update.assert_called_once_with([{"range":"K2","values":[["2026-12-07"]]}],value_input_option="RAW")
+
+    def test_expected_fields_must_cover_patch(self):
+        with patch.object(server.sheet,"connect") as connect:
+            response=self.client.patch("/api/applications",headers=self.headers,json={
+                "job_key":"a","fields":{"application_notes":"new"},"expected_fields":{}})
+            self.assertEqual(response.status_code,422)
+            connect.assert_not_called()
+
     def test_duplicate_key_blocks_write(self):
         with patch.object(server.sheet,"connect") as connect:
             ws=connect.return_value.worksheet.return_value
