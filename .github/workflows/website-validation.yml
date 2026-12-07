@@ -30,5 +30,7 @@ jobs:
       - run: python -m unittest discover -s website/tests -v
       - run: npm install --no-audit --no-fund
         working-directory: website/frontend
+      - run: npm test
+        working-directory: website/frontend
       - run: npm run build
         working-directory: website/frontend

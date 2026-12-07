@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import Lock
 from collections import OrderedDict
 from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 from fastapi import FastAPI, Depends, HTTPException, Response, Request, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
@@ -21,17 +23,55 @@ from tracker import sheet, posting_freshness, eligibility
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
+# A mutable accumulator is shared with FastAPI's synchronous worker thread,
+# but is isolated to one request. Fixed names only, no credentials or row data.
+_stages = ContextVar("api_stages", default=None)
+_STAGE_NAMES = ("auth", "db", "sheets", "filter", "page")
+
+@contextmanager
+def timed_stage(name):
+    stages = _stages.get()
+    if stages is None:
+        yield
+        return
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        stages[name] = stages.get(name, 0) + (time.perf_counter()-started)*1000
+
+def timed(name):
+    def decorate(fn):
+        @wraps(fn)
+        def wrapped(*args, **kwargs):
+            with timed_stage(name):
+                return fn(*args, **kwargs)
+        return wrapped
+    return decorate
+
 @app.middleware("http")
 async def api_timing(request:Request,call_next):
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
     started=time.perf_counter()
-    response=await call_next(request)
+    stages={}
+    token=_stages.set(stages)
+    try:
+        response=await call_next(request)
+    finally:
+        _stages.reset(token)
     if request.url.path.startswith("/api/"):
         elapsed=(time.perf_counter()-started)*1000
-        response.headers["Server-Timing"]=f"app;dur={elapsed:.1f}"
+        # Detailed stages are useful for successful requests only. DB time
+        # can include authentication, so stage durations are not additive.
+        metrics=[f"app;dur={elapsed:.1f}"]
+        if 200 <= response.status_code < 300:
+            metrics.extend(f"{name};dur={stages[name]:.1f}" for name in _STAGE_NAMES if name in stages)
+        response.headers["Server-Timing"]=", ".join(metrics)
         if elapsed>=1000:
             # Fixed route templates only; never log search terms or private data.
             route=getattr(request.scope.get("route"),"path","unknown")
-            logging.getLogger("uvicorn.error").info("Slow API route=%s status=%s duration_ms=%.1f",route,response.status_code,elapsed)
+            logging.getLogger("uvicorn.error").info("Slow API route=%s status=%s duration_ms=%.1f cache=%s",route,response.status_code,elapsed,response.headers.get("X-Tracker-Cache","none"))
     return response
 
 bearer = HTTPBearer(auto_error=False)
@@ -107,6 +147,7 @@ def db_connect(*, read_only=False, fresh=False):
             else:
                 conn.close()
 
+@timed("db")
 def db_read(sql, params=None, *, many=False):
     """One autocommit SELECT, with one reconnect on a connection failure.
 
@@ -153,6 +194,7 @@ def same_origin(request):
     if origin not in allowed_origins:
         raise HTTPException(403,"Cross-origin request rejected")
 
+@timed("auth")
 def authorized(request:Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     if credentials is not None:
         return google_user(credentials)
@@ -318,7 +360,9 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
                         source="sheets"
                     else:
                         values=[headers]+[row for row in values[1:] if (dict(zip(headers,row)).get("company"),dict(zip(headers,row)).get("job_key")) in eligible]
-            if values is None:values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
+            if values is None:
+                with timed_stage("sheets"):
+                    values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
         except gspread.WorksheetNotFound:
             raise HTTPException(404,"Worksheet not available yet")
         except Exception:
@@ -443,6 +487,7 @@ def mirror_company_rows():
     except Exception:
         return None
 
+@timed("filter")
 def browse_rows(rows,today,saved=False):
     output=[]; seen=set()
     for _,_,row in rows:
@@ -505,6 +550,7 @@ class JobPageIndex:
                 "offset":offset,"limit":limit,"record_count":len(self.index),"facets":self.facets}
 
 
+@timed("page")
 def job_page(result,limit,offset,q,company,location,status="",sort="default",index=None):
     if limit is None:return result
     return (index if index is not None else JobPageIndex(result)).page(limit,offset,q,company,location,status,sort)
@@ -530,7 +576,9 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
-            if raw is None:raw=company_rows(sheet.connect(),include_disabled=saved)
+            if raw is None:
+                with timed_stage("sheets"):
+                    raw=company_rows(sheet.connect(),include_disabled=saved)
             rows=browse_rows(raw,datetime.now(timezone.utc).date(),saved)
         except Exception:
             raise HTTPException(503,"Job data temporarily unavailable")
