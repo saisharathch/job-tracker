@@ -104,9 +104,11 @@ def sync(sh):
     rows=merge(existing,sources,today)
     oldkeys={r["job_key"] for r in existing}
     updates=[]
-    for n,r in enumerate(rows[:len(existing)],2):
-        updates.extend([{"range":f"B{n}:G{n}","values":[[r.get(k,"") for k in HEADERS[1:7]]]},
-                        {"range":f"M{n}:O{n}","values":[[r.get(k,"") for k in HEADERS[12:15]]]}])
+    for n,(old,r) in enumerate(zip(existing,rows),2):
+        for cell_range,fields in ((f"B{n}:G{n}",HEADERS[1:7]),(f"M{n}:O{n}",HEADERS[12:15])):
+            values=[r.get(k,"") for k in fields]
+            if any(str(old.get(k,""))!=str(v) for k,v in zip(fields,values)):
+                updates.append({"range":cell_range,"values":[values]})
     if updates: register.batch_update(updates,value_input_option="RAW")
     new=[r for r in rows if r["job_key"] not in oldkeys]
     if new: register.append_rows([sheet.dict_to_list(r,HEADERS) for r in new],value_input_option="RAW")
@@ -121,7 +123,7 @@ def sync(sh):
             d=dict(zip(vals[0],raw))
             if not sheet.needs_application(d): continue
             match=known_keys.get(d.get("job_key")) or known_urls.get((d.get("company","").casefold(),url_identity(d.get("job_url"))))
-            if match:
+            if match and d.get("tracking_status")!=match["tracking_status"]:
                 patches.append({"range":rowcol_to_a1(n,status_col),"values":[[match["tracking_status"]]]})
         if patches: ws.batch_update(patches,value_input_option="RAW")
     follow,stats=views(rows,today)
@@ -130,11 +132,14 @@ def sync(sh):
     # Presentation and dropdown setup are nonessential to successful data sync.
     from gspread.exceptions import APIError
     try:
+        requests=[]
         for name,headers in (("Application Tracker",HEADERS),("Application Follow-ups",FOLLOWUP_HEADERS),("Application Analytics",STATS_HEADERS)):
-            ws=sh.worksheet(name); ws.show(); ws.freeze(rows=1)
-            ws.format("A1:"+rowcol_to_a1(1,len(headers)),{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"})
-        register.format("H2:L"+str(register.row_count),{"backgroundColor":{"red":.91,"green":.96,"blue":1}})
-        sh.batch_update({"requests":[{"setDataValidation":{"range":{"sheetId":register.id,"startRowIndex":1,"startColumnIndex":8,"endColumnIndex":9},"rule":{"condition":{"type":"ONE_OF_LIST","values":[{"userEnteredValue":s} for s in STAGES]},"strict":False,"showCustomUi":True}}}]})
+            ws=sh.worksheet(name)
+            requests.append({"updateSheetProperties":{"properties":{"sheetId":ws.id,"hidden":False,"gridProperties":{"frozenRowCount":1}},"fields":"hidden,gridProperties.frozenRowCount"}})
+            requests.append({"repeatCell":{"range":{"sheetId":ws.id,"startRowIndex":0,"endRowIndex":1,"startColumnIndex":0,"endColumnIndex":len(headers)},"cell":{"userEnteredFormat":{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"}},"fields":"userEnteredFormat(backgroundColor,textFormat,wrapStrategy)"}})
+        requests.append({"repeatCell":{"range":{"sheetId":register.id,"startRowIndex":1,"startColumnIndex":7,"endColumnIndex":12},"cell":{"userEnteredFormat":{"backgroundColor":{"red":.91,"green":.96,"blue":1}}},"fields":"userEnteredFormat.backgroundColor"}})
+        requests.append({"setDataValidation":{"range":{"sheetId":register.id,"startRowIndex":1,"startColumnIndex":8,"endColumnIndex":9},"rule":{"condition":{"type":"ONE_OF_LIST","values":[{"userEnteredValue":s} for s in STAGES]},"strict":False,"showCustomUi":True}}})
+        sh.batch_update({"requests":requests})
     except APIError as exc:
         if exc.response.status_code not in (429,500,502,503,504):
             raise
