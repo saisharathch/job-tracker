@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from collections import OrderedDict
 from contextlib import contextmanager
 from fastapi import FastAPI, Depends, HTTPException, Response, Request, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -38,6 +39,19 @@ VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matche
          "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date"}
 _cache = {}
 _lock = Lock()
+CACHE_SECONDS=60
+
+
+def cached_result(key, refresh=False):
+    if refresh or key in ("applications","saved"):
+        return None
+    entry=_cache.get(key)
+    if not entry or time.monotonic()-entry[0]>=CACHE_SECONDS:
+        return None
+    # Date-sensitive results must not survive the UTC posting-date boundary.
+    if key in ("jobs","matches","digest") and entry[1]["updated_at"][:10]!=datetime.now(timezone.utc).date().isoformat():
+        return None
+    return entry
 
 def google_user(credentials):
     audience = os.getenv("GOOGLE_CLIENT_ID", "").strip()
@@ -272,18 +286,21 @@ def health():
     return {"status":"ok"}
 
 @app.get("/api/views/{view}")
-def get_view(view: str, response: Response, user=Depends(authorized)):
+def get_view(view: str, response: Response, user=Depends(authorized), refresh:bool=False):
     if view not in VIEWS:
         raise HTTPException(404,"Unknown view")
     response.headers["Cache-Control"]="private, no-store"
     # Immutable report cache hits need not wait for unrelated Sheets I/O.
-    cached=_cache.get(view)
-    if view!="applications" and cached and time.monotonic()-cached[0]<60:
+    cached=cached_result(view,refresh)
+    if cached:
+        response.headers["X-Tracker-Cache"]="hit"
         return cached[1]
     with _lock:
-        cached=_cache.get(view)
-        if view!="applications" and cached and time.monotonic()-cached[0]<60:
+        cached=cached_result(view,refresh)
+        if cached:
+            response.headers["X-Tracker-Cache"]="hit"
             return cached[1]
+        response.headers["X-Tracker-Cache"]="bypass" if refresh or view=="applications" else "miss"
         try:
             import gspread
             values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics","unknown","matches") else None
@@ -316,7 +333,8 @@ def get_view(view: str, response: Response, user=Depends(authorized)):
             today=datetime.now(timezone.utc).date()
             rows=[r for r in rows if posting_freshness.recent(r.get("posted_date"),today)]
         result={"columns":headers,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
-        _cache[view]=(time.monotonic(),result)
+        if view!="applications":
+            _cache[view]=(time.monotonic(),result)
         return result
 
 class ApplicationPatch(BaseModel):
@@ -436,42 +454,79 @@ def browse_rows(rows,today,saved=False):
         seen.add(key);output.append(row)
     return output
 
-def job_page(result,limit,offset,q,company,location,status="",sort="default"):
+def status_of(row):
+    return row.get("tracking_status") or row.get("verification_status") or row.get("collection_status") or row.get("status") or ""
+
+
+def job_score(row):
+    try:
+        return float(row.get("match_score") or row.get("resume_skill_match_pct") or 0)
+    except (ValueError,TypeError):
+        return 0
+
+
+class JobPageIndex:
+    """One immutable browse result, with bounded reuse of filter/sort work."""
+    QUERY_LIMIT=8
+
+    def __init__(self,result):
+        self.result=result
+        rows=result["rows"]
+        self.index=[(r,status_of(r)) for r in rows]
+        self.search_text=None
+        self.facets={"companies":sorted({r["company"] for r in rows if r.get("company")}),
+                     "locations":sorted({r["location"] for r in rows if r.get("location")}),
+                     "statuses":sorted({status for _,status in self.index if status})}
+        self.queries=OrderedDict()
+        self.guard=Lock()
+
+    def page(self,limit,offset,q,company,location,status,sort):
+        needle=q.lower()
+        key=(needle,company,location,status,sort)
+        # Lock only this generation's CPU work; no network I/O under this lock.
+        with self.guard:
+            rows=self.queries.get(key)
+            if rows is None:
+                if needle and self.search_text is None:
+                    self.search_text=[" ".join(str(v) for v in r.values()).lower() for r,_ in self.index]
+                rows=[r for n,(r,rs) in enumerate(self.index) if
+                      (not company or r.get("company")==company) and
+                      (not location or r.get("location")==location) and
+                      (not status or rs==status) and (not needle or needle in self.search_text[n])]
+                if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
+                elif sort=="score":rows.sort(key=job_score,reverse=True)
+                elif sort=="company":rows.sort(key=lambda r:(r.get("company") or "").casefold())
+                self.queries[key]=rows
+                if len(self.queries)>self.QUERY_LIMIT:
+                    self.queries.popitem(last=False)
+            else:
+                self.queries.move_to_end(key)
+        return {**self.result,"rows":rows[offset:offset+limit],"total":len(rows),
+                "offset":offset,"limit":limit,"record_count":len(self.index),"facets":self.facets}
+
+
+def job_page(result,limit,offset,q,company,location,status="",sort="default",index=None):
     if limit is None:return result
-    needle=q.lower()
-    all_rows=result["rows"]
-    def status_of(r):
-        return r.get("tracking_status") or r.get("verification_status") or r.get("collection_status") or r.get("status") or ""
-    rows=[r for r in all_rows if
-          (not company or r.get("company")==company) and
-          (not location or r.get("location")==location) and
-          (not status or status_of(r)==status) and
-          (not needle or needle in " ".join(str(v) for v in r.values()).lower())]
-    def score(r):
-        try:return float(r.get("match_score") or r.get("resume_skill_match_pct") or 0)
-        except (ValueError,TypeError):return 0
-    if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
-    elif sort=="score":rows.sort(key=score,reverse=True)
-    elif sort=="company":rows.sort(key=lambda r:(r.get("company") or "").casefold())
-    return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit,
-            "record_count":len(all_rows),
-            "facets":{"companies":sorted({r["company"] for r in all_rows if r.get("company")}),
-                      "locations":sorted({r["location"] for r in all_rows if r.get("location")}),
-                      "statuses":sorted({status_of(r) for r in all_rows if status_of(r)})}}
+    return (index if index is not None else JobPageIndex(result)).page(limit,offset,q,company,location,status,sort)
 
 @app.get("/api/jobs")
 def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          limit:int|None=Query(None,ge=1,le=200),offset:int=Query(0,ge=0),
          q:str=Query("",max_length=500),company:str=Query("",max_length=500),
          location:str=Query("",max_length=500),status:str=Query("",max_length=500),
-         sort:str=Query("default",pattern="^(default|recent|score|company)$")):
+         sort:str=Query("default",pattern="^(default|recent|score|company)$"),refresh:bool=False):
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
-    cached=_cache.get(cachekey)
-    if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location,status,sort)
+    cached=cached_result(cachekey,refresh)
+    if cached:
+        response.headers["X-Tracker-Cache"]="hit"
+        return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2])
     with _lock:
-        cached=_cache.get(cachekey)
-        if not saved and cached and time.monotonic()-cached[0]<60:return job_page(cached[1],limit,offset,q,company,location,status,sort)
+        cached=cached_result(cachekey,refresh)
+        if cached:
+            response.headers["X-Tracker-Cache"]="hit"
+            return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2])
+        response.headers["X-Tracker-Cache"]="bypass" if refresh or saved else "miss"
         try:
             raw=None if saved else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
@@ -480,8 +535,10 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
         except Exception:
             raise HTTPException(503,"Job data temporarily unavailable")
         result={"columns":sheet.COMPANY_JOB_HEADERS,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
-        _cache[cachekey]=(time.monotonic(),result)
-        return job_page(result,limit,offset,q,company,location,status,sort)
+        index=JobPageIndex(result) if not saved or limit is not None else None
+        if not saved:
+            _cache[cachekey]=(time.monotonic(),result,index)
+    return job_page(result,limit,offset,q,company,location,status,sort,index)
 
 class StatusPatch(BaseModel):
     company:str
