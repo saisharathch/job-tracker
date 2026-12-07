@@ -79,7 +79,8 @@ function App(){
  const observedSnapshot=useRef<string|null>(null);
  const [debouncedQuery,setDebouncedQuery]=useState('');
  useEffect(()=>{const timer=window.setTimeout(()=>setDebouncedQuery(query),250);return()=>window.clearTimeout(timer)},[query]);
- const pathFor=(v:string)=>v==='jobs'?'/api/jobs?'+new URLSearchParams({limit:'20',offset:String(page*20),q:debouncedQuery,company,location,status,sort}).toString():v==='saved'?'/api/jobs?saved=true':'/api/views/'+(v==='board'?'applications':v);
+ const jobsPath=(p:number,q:string,c:string,l:string,st:string,order:string)=>'/api/jobs?'+new URLSearchParams({limit:'20',offset:String(p*20),q,company:c,location:l,status:st,sort:order}).toString();
+ const pathFor=(v:string)=>v==='jobs'?jobsPath(page,debouncedQuery,company,location,status,sort):v==='saved'?'/api/jobs?saved=true':'/api/views/'+(v==='board'?'applications':v);
  const cacheable=(v:string)=>!['saved','applications','board'].includes(v);
  function clearPages(){pagesCache.current.clear()}
  function cachedPage(v:string){return cacheable(v)?pagesCache.current.fresh(pathFor(v))?.data||null:null}
@@ -154,7 +155,7 @@ function App(){
   window.addEventListener('focus',refresh);
   window.addEventListener('online',refresh);
   return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh)};
- },[token,view,saving,edit,loading,dragged]);
+ },[token,view,saving,edit,loading,dragged,view==='jobs'?pathFor(view):'']);
  const rows=useMemo(()=>data?.rows||[],[data]);
  const searchIndex=useMemo(()=>rows.map(row=>({row,text:Object.values(row).join(' ').toLowerCase()})),[rows]);
  const companies=useMemo(()=>data?.facets?.companies||Array.from(new Set(rows.map(r=>r.company).filter(Boolean))).sort(),[data]);
@@ -166,7 +167,11 @@ function App(){
  const total=data?.total??filtered.length;
  const pages=Math.max(1,Math.ceil(total/20));
  useEffect(()=>{if(data&&!loading)setPage(p=>Math.min(p,pages-1))},[pages,data,loading]);
- function switchView(v:string){if(v===view||saving||edit)return;setData(v==='jobs'?null:cachedPage(v));setLoading(true);setView(v);setQuery('');setCompany('');setStatus('');setPage(0);setEdit(null);setDetail(null);setLocation('');setSort('default');setNotice('')}
+ function switchView(v:string){
+  if(v===view||saving||edit)return;
+  const nextData=v==='jobs'?pagesCache.current.fresh(jobsPath(0,'','','','','default'))?.data||null:cachedPage(v);
+  setData(nextData);setLoading(!nextData);setView(v);setQuery('');setDebouncedQuery('');setCompany('');setStatus('');setPage(0);setEdit(null);setDetail(null);setLocation('');setSort('default');setNotice('');
+ }
  async function save(){if(!edit)return;setSaving(true);setError('');try{const original=rows.find(r=>r.job_key===edit.job_key);const patch=Object.fromEntries(fields.filter(f=>(edit[f]||'')!==(original?.[f]||'')).map(f=>[f,edit[f]||'']));if(!Object.keys(patch).length){setEdit(null);return}await api('/api/applications',{method:'PATCH',body:JSON.stringify({job_key:edit.job_key,fields:patch})});clearPages();setData(d=>d?{...d,rows:d.rows.map(r=>r.job_key===edit.job_key?{...r,...patch}:r)}:d);setEdit(null);setRevision(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Save failed')}finally{setSaving(false)}}
  async function changeStatus(r:Row,next:string){if(saving||loading)return;setSaving(true);setError('');setNotice('');try{const result=await api('/api/jobs/status',{method:'PATCH',body:JSON.stringify({company:r.company,job_key:r.job_key,expected_status:r.tracking_status||'New',tracking_status:next})});clearPages();setDetail(null);setPage(0);setRevision(v=>v+1);setNotice(result.register_pending?'Saved to Sheets. Application register updates on the next scheduled sync.':'Status saved to Google Sheets.')}catch(e){setError(e instanceof Error?e.message:'Update failed')}finally{setSaving(false)}}
  if(restoring)return <main className="signin"><section className="panel" role="status"><div className="brand">JT / Job Tracker</div><h1>Getting your workspace ready</h1><p>{startupAttempt>1?"The free server is waking up. This may take a minute.":"Connecting securely…"}</p><progress aria-label="Connecting to Job Tracker"/></section></main>;
