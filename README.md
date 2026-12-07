@@ -247,3 +247,13 @@ These tests mock Google authentication and spreadsheet access. Passing them does
 ### Discovery audit (Phase 8.9 / Phase 9)
 
 Discovery Audit and Discovery Exclusions report direct collection evidence and primary rejection reasons. Unknown Posting Date is a separate manual-review view; its records are not promoted into the 0–29 day main views. Indexed stages are separate and audit counts are not independent career-site coverage percentages. Greenhouse uses original publication metadata or explicit labeled posting-date evidence, not updated_at. Workday and SmartRecruiters detect repeated pagination results. The cumulative daily Tavily allocation retains the 600-request monthly ceiling. Phase 9 remains incomplete; additional coverage and discovery health improvements are outstanding.
+
+
+### Website Phase 10 — PostgreSQL efficiency
+
+- Authenticated read requests perform one autocommit SELECT per database read, without an extra connection health probe or transaction commit. Authorization is still checked against the sessions table on every cookie-authenticated request. A dropped connection is retried once for reads only; writes remain transactional and are never replayed.
+- Snapshot imports pipeline inserts and validate the actual persisted JSON and digests in small batches (eight snapshots per validation query). The complete-generation timestamp and eight-hour freshness cutoff are unchanged. All validation must succeed before the sync run is published.
+- Website edits batch normalized shadow upserts and avoid updating unchanged job/application payloads. Sheets remains authoritative and mutable views continue to read it.
+- Two small B-tree indexes support generation membership checks and old sync-run cleanup. The existing Supabase shadow sync workflow creates them idempotently; fresh installs get them from database/schema.sql. No extra database, extension, recurring workflow, or paid service is required.
+
+**After merging:** allow the Render deployment and run **Supabase shadow sync** manually once (or wait for its next scheduled trigger) with the existing secrets. Confirm the workflow prints validated snapshot counts and the existing database storage guard remains below its limit. Visit Browse Jobs, Top Matches and Applications; verify the sync timestamp, pagination and edits, then reload and confirm the session still works. For authenticated API requests, compare the Server-Timing app duration in browser DevTools against a warm baseline; actual speed depends on the hosting/network and data size. Website validation runs the mocked regression suite; it does not measure production latency.

@@ -40,6 +40,9 @@ create table if not exists tracker_private.sync_runs (
     application_count integer not null,
     payload_bytes bigint not null
 );
+-- Generation membership and age-based history cleanup use narrow B-tree indexes.
+create index if not exists tracker_snapshots_generation on tracker_private.snapshots(imported_at);
+create index if not exists tracker_sync_runs_completed on tracker_private.sync_runs(completed_at);
 alter table tracker_private.snapshots enable row level security;
 alter table tracker_private.jobs enable row level security;
 alter table tracker_private.applications enable row level security;
