@@ -4,7 +4,9 @@ import hashlib
 import secrets
 import time
 import logging
-from datetime import datetime, timezone
+import math
+from typing import Annotated
+from datetime import date, datetime, timezone
 from pathlib import Path
 from threading import Lock
 from collections import OrderedDict
@@ -20,6 +22,7 @@ from tracker import application_management as am
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
+from tracker.skills import canonical, tokens
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
@@ -510,6 +513,22 @@ def job_score(row):
         return 0
 
 
+def resume_score(row):
+    """Stored resume evidence is distinct from keyword match_score (not a probability)."""
+    try:
+        value=float(row.get("resume_skill_match_pct",""))
+        return value if math.isfinite(value) and 0<=value<=100 else None
+    except (ValueError,TypeError):
+        return None
+
+
+def age_of(row,today):
+    try:
+        return (today-date.fromisoformat(row.get("posted_date",""))).days
+    except (ValueError,TypeError):
+        return None
+
+
 class JobPageIndex:
     """One immutable browse result, with bounded reuse of filter/sort work."""
     QUERY_LIMIT=8
@@ -519,28 +538,51 @@ class JobPageIndex:
         rows=result["rows"]
         self.index=[(r,status_of(r)) for r in rows]
         self.search_text=None
+        today=datetime.now(timezone.utc).date()
+        self.skills=[{canonical(t) for t in tokens(r.get("tech_stack","")) if not t.endswith("*")} for r in rows]
+        self.resume=[resume_score(r) for r in rows]
+        self.ages=[age_of(r,today) for r in rows]
         self.facets={"companies":sorted({r["company"] for r in rows if r.get("company")}),
                      "locations":sorted({r["location"] for r in rows if r.get("location")}),
-                     "statuses":sorted({status for _,status in self.index if status})}
+                     "statuses":sorted({status for _,status in self.index if status}),
+                     "roles":sorted({r["role_type"] for r in rows if r.get("role_type")}),
+                     "sponsorships":sorted({r["sponsorship"] for r in rows if r.get("sponsorship")}),
+                     "skills":sorted(set().union(*self.skills)) if self.skills else []}
         self.queries=OrderedDict()
         self.guard=Lock()
 
-    def page(self,limit,offset,q,company,location,status,sort):
-        needle=q.lower()
-        key=(needle,company,location,status,sort)
+    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0):
+        # Match all words regardless of their order; quoted/regex search is not required.
+        terms=tuple(sorted(set(q.casefold().split())))
+        skill=canonical(skill)
+        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match)
         # Lock only this generation's CPU work; no network I/O under this lock.
         with self.guard:
             rows=self.queries.get(key)
             if rows is None:
-                if needle and self.search_text is None:
-                    self.search_text=[" ".join(str(v) for v in r.values()).lower() for r,_ in self.index]
+                if terms and self.search_text is None:
+                    self.search_text=[" ".join(str(v) for v in r.values()).casefold() for r,_ in self.index]
                 rows=[r for n,(r,rs) in enumerate(self.index) if
                       (not company or r.get("company")==company) and
                       (not location or r.get("location")==location) and
-                      (not status or rs==status) and (not needle or needle in self.search_text[n])]
+                      (not status or rs==status) and
+                      (not role or r.get("role_type")==role) and
+                      (not skill or skill in self.skills[n]) and
+                      (not sponsorship or r.get("sponsorship")==sponsorship) and
+                      (not remote_only or str(r.get("remote","")).strip().casefold()=="yes") and
+                      (not max_age_days or (self.ages[n] is not None and 0<=self.ages[n]<max_age_days)) and
+                      (not min_match or (self.resume[n] is not None and self.resume[n]>=min_match)) and
+                      (not terms or all(term in self.search_text[n] for term in terms))]
                 if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
                 elif sort=="score":rows.sort(key=job_score,reverse=True)
                 elif sort=="company":rows.sort(key=lambda r:(r.get("company") or "").casefold())
+                elif sort=="recommended":
+                    # Stable ordering: highest known resume fit, newest posting, then original order.
+                    rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
+                    def recommended(r):
+                        value=resume_score(r)
+                        return value if value is not None else -1
+                    rows.sort(key=recommended,reverse=True)
                 self.queries[key]=rows
                 if len(self.queries)>self.QUERY_LIMIT:
                     self.queries.popitem(last=False)
@@ -551,27 +593,33 @@ class JobPageIndex:
 
 
 @timed("page")
-def job_page(result,limit,offset,q,company,location,status="",sort="default",index=None):
+def job_page(result,limit,offset,q,company,location,status="",sort="default",index=None,**filters):
     if limit is None:return result
-    return (index if index is not None else JobPageIndex(result)).page(limit,offset,q,company,location,status,sort)
+    return (index if index is not None else JobPageIndex(result)).page(limit,offset,q,company,location,status,sort,**filters)
 
 @app.get("/api/jobs")
 def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          limit:int|None=Query(None,ge=1,le=200),offset:int=Query(0,ge=0),
          q:str=Query("",max_length=500),company:str=Query("",max_length=500),
          location:str=Query("",max_length=500),status:str=Query("",max_length=500),
-         sort:str=Query("default",pattern="^(default|recent|score|company)$"),refresh:bool=False):
+         sort:str=Query("default",pattern="^(default|recent|score|company|recommended)$"),refresh:bool=False,
+         role:Annotated[str,Query(max_length=100)]="",skill:Annotated[str,Query(max_length=100)]="",
+         sponsorship:Annotated[str,Query(max_length=100)]="",remote_only:bool=False,
+         max_age_days:Annotated[int,Query(ge=0,le=30)]=0,min_match:Annotated[int,Query(ge=0,le=100)]=0):
+    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match)
+    if limit is None and (any(filters.values()) or sort=="recommended"):
+        limit=20  # advanced requests are always bounded, even without an explicit limit
     response.headers["Cache-Control"]="private, no-store"
     cachekey="saved" if saved else "jobs"
     cached=cached_result(cachekey,refresh)
     if cached:
         response.headers["X-Tracker-Cache"]="hit"
-        return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2])
+        return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2],**filters)
     with _lock:
         cached=cached_result(cachekey,refresh)
         if cached:
             response.headers["X-Tracker-Cache"]="hit"
-            return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2])
+            return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2],**filters)
         response.headers["X-Tracker-Cache"]="bypass" if refresh or saved else "miss"
         try:
             raw=None if saved else mirror_company_rows()
@@ -586,7 +634,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
         index=JobPageIndex(result) if not saved or limit is not None else None
         if not saved:
             _cache[cachekey]=(time.monotonic(),result,index)
-    return job_page(result,limit,offset,q,company,location,status,sort,index)
+    return job_page(result,limit,offset,q,company,location,status,sort,index,**filters)
 
 class StatusPatch(BaseModel):
     company:str
