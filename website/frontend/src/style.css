@@ -224,3 +224,24 @@
 .workspace .plannerdate{font-size:13px;margin-top:5px}
 .workspace .plannerquick{justify-content:flex-start}
 @media(max-width:480px){.workspace .plannerpanel{padding:10px}.workspace .plannerstats{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace .plannerqueue article{align-items:stretch;flex-direction:column}.workspace .plannerqueue button,.workspace .plannerquick button{min-height:44px;width:100%}}
+
+/* Phase 17: browser-local search and goal preferences, explicit CSV export. */
+.workspace .savedsearches{border-top:1px solid var(--border);padding-top:10px;margin:0;display:block}
+.workspace .savedsearches[open]{display:grid;gap:10px}
+.workspace .savedsearches summary{font-weight:600}
+.workspace .productivitycontrols{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
+.workspace .productivitycontrols label:not(.exportnotes){display:grid;gap:5px;min-width:0;flex:1 1 180px;font-size:13px}
+.workspace .productivitycontrols select,.workspace .productivitycontrols input:not([type=checkbox]){width:100%;max-width:100%;min-width:0}
+.workspace .productivitycontrols>small{flex:1 1 160px;align-self:center}
+.workspace .csvexport{padding:9px 12px;border:1px solid var(--border);background:var(--panel);border-radius:8px;margin-bottom:14px;display:grid;gap:6px}
+.workspace .exportnotes{display:flex;align-items:center;gap:6px;min-height:44px;font-size:13px}
+.workspace .exportnotes input{width:18px;height:18px;accent-color:var(--accent)}
+.workspace .productivity{margin-bottom:14px}
+.workspace .productivity progress{accent-color:var(--accent);width:100%;height:12px}
+.workspace .activitydays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.workspace .activitydays>div{display:grid;gap:4px;justify-items:center;text-align:center;min-width:0}
+.workspace .activitydays small{font-size:11px}
+.workspace .activitytrack{height:56px;width:min(100%,34px);background:var(--soft);display:flex;flex-direction:column;justify-content:flex-end;border-radius:4px;overflow:hidden}
+.workspace .activitytrack>div{background:var(--accent);width:100%;border-radius:4px}
+@media(max-width:760px){.workspace .productivitycontrols button,.workspace .productivitycontrols input:not([type=checkbox]),.workspace .productivitycontrols select{min-height:44px}.workspace .productivitycontrols input:not([type=checkbox]),.workspace .productivitycontrols select{font-size:16px}}
+@media(max-width:480px){.workspace .productivitycontrols label:not(.exportnotes){flex-basis:100%}.workspace .productivitycontrols button{flex:1 1 auto}.workspace .activitydays{gap:3px}.workspace .activitydays small{font-size:10px}}
