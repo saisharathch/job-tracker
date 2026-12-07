@@ -188,3 +188,19 @@
 @media(prefers-reduced-motion:reduce){
  .workspace *,.signin *{scroll-behavior:auto!important}
 }
+
+/* Phase 15: responsive advanced search controls. */
+.workspace .smartsearch{display:grid;gap:10px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:12px;margin-bottom:16px;min-width:0}
+.workspace .searchpresets{display:flex;flex-wrap:wrap;gap:8px}
+.workspace .searchpresets button{font-size:13px;padding:8px 12px}
+.workspace .searchpresets button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.workspace .advancedsearch{margin:0}
+.workspace .advancedsearch summary{padding:6px 0;font-weight:600}
+.workspace .advancedgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:10px}
+.workspace .advancedgrid label{display:grid;gap:5px;min-width:0;font-size:13px}
+.workspace .advancedgrid select{width:100%;min-width:0;max-width:100%}
+@media(max-width:760px){
+ .workspace .searchpresets button,.workspace .advancedsearch summary,.workspace .advancedgrid select{min-height:44px}
+ .workspace .advancedgrid select{font-size:16px}
+ .workspace .searchpresets button{flex:1 1 auto}
+}
