@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from . import aggregators, config, custom, filters, matcher, sheet, chewy, enrich
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
-from .dedupe import dedupe
+from . import posting_dates
 
 
 def to_row(job, match):
@@ -31,45 +31,77 @@ def to_row(job, match):
 
 
 def match_all(jobs, rejected=None, audit=None):
+    """Match exact requisition identities once and retain the best evidence.
+
+    Different official IDs never collapse just because title/location match.
+    Explicit exclusion evidence from any copy wins over incomplete copies.
+    """
     from .eligibility import reason
-    """Returns ({key: row}, {"non_us": n, "no_sponsorship": n})."""
-    out, ex = {}, {"non_us": 0, "no_sponsorship": 0}
+    out, quality, dates, blocked = {}, {}, {}, {}
+    non_us, no_sponsor = set(), set()
+    seen = set()
+    today = datetime.now(timezone.utc).date()
     for j in jobs:
+        key = j.key
+        # Identical observations need not repeat expensive JD classification.
+        signature = (key,j.company,j.title,j.location,j.description,j.posted,j.url,j.salary,j.remote)
+        if signature in seen:
+            continue
+        seen.add(signature)
         def record(message):
-            if audit is not None: audit[j.key] = message
+            if audit is not None:
+                audit[key] = message
+        posted = posting_dates.exact(j.posted,today)
+        dates[key] = min((d for d in (dates.get(key),posted) if d),default="")
         exclusion = reason(j.title, j.description)
         if exclusion:
+            blocked.setdefault(key, exclusion)
             record(exclusion)
-            if rejected is not None:
-                rejected[j.key] = exclusion
+            continue
+        if config.EXCLUDE_NO_SPONSORSHIP and filters.no_sponsorship(j.description):
+            blocked.setdefault(key, "Explicit no sponsorship")
+            record("Explicit no sponsorship")
+            no_sponsor.add(key)
             continue
         if config.US_ONLY and not filters.location_ok(j.location):
             record("Non-US or unconfirmed US location")
-            ex["non_us"] += 1
+            non_us.add(key)
             continue
         if config.US_ONLY and not filters.confirmed_us(j.location):
             record("Unconfirmed US location")
-            ex["non_us"] += 1
+            non_us.add(key)
             continue
         if chewy.EXCLUDE.search(j.title):
             record("Excluded title")
             continue
-        if not (chewy.title_ok(j.title) or re.search(r"\b(?:software developer|(?:front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api)\s+(?:engineer|developer)|sde|swe)\b", j.title, re.I)):
+        if not (chewy.title_ok(j.title) or re.search(r"\b(?:software developer|software development engineer|(?:front[- ]?end|back[- ]?end|full[- ]?stack|web|application|ui|api)\s+(?:engineer|developer)|sde|swe)\b", j.title, re.I)):
             record("Unrelated job title")
             continue
         if not j.description.strip():
             record("Missing full description")
             continue
-        m = matcher.classify(j.title, j.description)
+        m = matcher.classify(j.title,j.description)
         if not m:
             record("Role classifier did not match")
             continue
-        if config.EXCLUDE_NO_SPONSORSHIP and filters.no_sponsorship(j.description):
-            record("Explicit no sponsorship")
-            ex["no_sponsorship"] += 1
-            continue
-        out[j.key] = to_row(j, m)
-    return out, ex
+        # Fullest qualifying description wins; stable tie break independent of
+        # adapter order. Exact posting dates are merged conservatively below.
+        preference = (len(j.description.strip()),bool(posted),j.title,j.location,j.url,j.description,j.salary,j.remote)
+        if key not in quality or preference > quality[key]:
+            row = to_row(j,m)
+            out[key] = row
+            quality[key] = preference
+    for key, exclusion in blocked.items():
+        out.pop(key,None)
+        if rejected is not None:
+            rejected[key] = exclusion
+        if audit is not None:
+            audit[key] = exclusion
+    for key,row in out.items():
+        row["posted_date"] = dates[key]
+        if audit is not None:
+            audit.pop(key,None)
+    return out, {"non_us":len(non_us - out.keys()),"no_sponsorship":len(no_sponsor)}
 
 
 def preview(spec):
@@ -142,7 +174,7 @@ def run(only="all"):
                 from . import walmart_official
                 official_jobs, official_stats = walmart_official.collect(walmart["board_token"], state)
                 print("Walmart official careers:", official_stats, flush=True)
-                fetched = list({j.key:j for j in official_jobs + fetched}.values())
+                fetched = official_jobs + fetched  # preserve evidence until exact-key matching
                 validated[walmart["company"]] = fetched
                 workday_validated[walmart["company"]] = fetched
                 checkpoint = (ws, state, old_count)
@@ -194,7 +226,7 @@ def run(only="all"):
         subset = [j for j in all_jobs if j.company.casefold()=="walmart"]
         wm, excluded = match_all(subset)
         print("Walmart final filters:", excluded, "details evaluated:", len(subset), "matched:", len(wm), "other excluded:", len(subset)-len(wm)-sum(excluded.values()), flush=True)
-    dups = 0  # preserve distinct official requisition IDs, even if titles and cities match
+    dups = len(all_jobs) - len({j.key for j in all_jobs})  # repeated official IDs only
     stats = sheet.update_company_tabs(sh, legacy_ws, companies, current, now, complete, {j.key for j in all_jobs}, rejected=rejected)
 
     from .discovery_audit import publish_collection

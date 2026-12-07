@@ -48,6 +48,8 @@ TECH = {
 NICE_TO_HAVE = re.compile(
     r"nice[- ]to[- ]have|bonus points?|preferred qualifications|good to have|"
     r"extra credit|bonus:", re.I)
+REQUIRED_HEADING = re.compile(r"(?:minimum|required|basic)\s+(?:qualifications|requirements|skills|experience)\s*:?", re.I)
+SECTION = re.compile(r"(?P<preferred>"+NICE_TO_HAVE.pattern+r")|^[\t ]*(?:[-•][\t ]*)?(?P<required>"+REQUIRED_HEADING.pattern+r")", re.I | re.M)
 
 _PREFIX = (r"software|application|web|front[- ]?end|back[- ]?end|full[- ]?stack|platform|api|ui|"
            r"integration|cloud|react|angular|vue|node(?:\.?js)?|java|javascript|typescript|python|"
@@ -70,8 +72,17 @@ SALARY_RE = re.compile(
 def match_jd(text: str) -> dict:
     """Score a job description against the tech dictionary."""
     text = text or ""
-    m = NICE_TO_HAVE.search(text)
-    required, nice = (text[:m.start()], text[m.start():]) if m else (text, "")
+    # Section headings can alternate. Do not treat later required skills as
+    # optional just because a preferred section appeared earlier.
+    required_parts, nice_parts = [], []
+    preferred = False
+    start = 0
+    for heading in SECTION.finditer(text):
+        (nice_parts if preferred else required_parts).append(text[start:heading.start()])
+        preferred = bool(heading.group("preferred"))
+        start = heading.end()
+    (nice_parts if preferred else required_parts).append(text[start:])
+    required, nice = "\n".join(required_parts), "\n".join(nice_parts)
     hits, score, strong, cats = [], 0.0, 0, set()
     for name, (cat, w, pat) in TECH.items():
         if pat.search(required):
@@ -80,7 +91,6 @@ def match_jd(text: str) -> dict:
             if cat != "shared": cats.add(cat)
         elif nice and pat.search(nice):
             hits.append(name + "*"); score += w * 0.5      # * = only in nice-to-have
-            if cat != "shared": cats.add(cat)
     return {"score": score, "strong": strong, "hits": hits, "cats": cats}
 
 

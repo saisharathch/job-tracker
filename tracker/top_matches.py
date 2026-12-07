@@ -3,20 +3,7 @@ import os,re
 from datetime import datetime,timezone,date
 from . import sheet,eligibility,posting_freshness
 HEADERS=["rank","match_score","score_basis","company","title","posted_date","age_days","verification_status","location","role_type","experience_required","sponsorship","tech_stack","skill_match_pct","matched_skills","missing_skills","job_url","job_key"]
-def tokens(s):
-    return {x.strip().casefold().rstrip("*") for x in (s or "").split(",") if x.strip()}
-ALIASES={"javascript":{"js","javascript"},"typescript":{"ts","typescript"},"react":{"reactjs","react.js","react"},"node.js":{"node","nodejs","node.js"},"spring":{"spring boot","spring"},"sql/db":{"sql","postgresql","postgres","mysql","mongodb","redis","sql/db"},"html/css":{"html","css","html/css"},".net/c#":{".net","c#",".net/c#"},"ruby/rails":{"ruby","rails","ruby/rails"}}
-def skill_match(stack,skills):
-    required=tokens(stack)
-    # Normalize equivalent technology names on both sides.
-    def canonical(value):
-        for name in ("javascript","typescript","react","node.js","spring"):
-            if value in ALIASES[name]:
-                return name
-        return value
-    normalized={canonical(x) for x in skills}
-    matched={x for x in required if canonical(x) in normalized or ALIASES.get(x,{x}) & skills}
-    return (round(100*len(matched)/len(required)) if required and skills else None,matched,required-matched if skills else set())
+from .skills import tokens, skill_match, role_key
 def rank(row,today,skills,years=None,roles=(),domains=()):
     if not posting_freshness.available(row,today) or eligibility.stored_reason(row): return None
     if row.get("sponsorship")=="Not available": return None
@@ -29,8 +16,8 @@ def rank(row,today,skills,years=None,roles=(),domains=()):
     if years is not None and re.fullmatch(r"\d+ years \(indexed\)",exp):
         minimum=int(exp.split()[0])
         components.append((25,100 if years>=minimum else 0,"experience estimate"))
-    role=row.get("role_type","").casefold()
-    if roles and role: components.append((20,100 if role in roles else 0,"role"))
+    role=role_key(row.get("role_type",""))
+    if roles and role: components.append((20,100 if role in {role_key(r) for r in roles} else 0,"role"))
     # Domain is not inferred from employer name or title alone.
     score=round(sum(w*v for w,v,_ in components)/sum(w for w,_,_ in components)) if match is not None else None
     basis=", ".join(k for _,_,k in components) if score is not None else "Unscored: resume skills or job stack unavailable"
