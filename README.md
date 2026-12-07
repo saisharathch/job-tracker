@@ -257,3 +257,13 @@ Discovery Audit and Discovery Exclusions report direct collection evidence and p
 - Two small B-tree indexes support generation membership checks and old sync-run cleanup. The existing Supabase shadow sync workflow creates them idempotently; fresh installs get them from database/schema.sql. No extra database, extension, recurring workflow, or paid service is required.
 
 **After merging:** allow the Render deployment and run **Supabase shadow sync** manually once (or wait for its next scheduled trigger) with the existing secrets. Confirm the workflow prints validated snapshot counts and the existing database storage guard remains below its limit. Visit Browse Jobs, Top Matches and Applications; verify the sync timestamp, pagination and edits, then reload and confirm the session still works. For authenticated API requests, compare the Server-Timing app duration in browser DevTools against a warm baseline; actual speed depends on the hosting/network and data size. Website validation runs the mocked regression suite; it does not measure production latency.
+
+
+### Website Phase 11 — Incremental collection and synchronization
+
+- Every scheduled collection still checks the live employer sources: no company is skipped based on an old cache. Collection writes only changed scraper-owned cells (including current last-seen and missing-run evidence), merges adjacent changes, leaves tracking status/notes untouched, and avoids sorting sheets already in descending ISO-date order.
+- Reuses worksheet directories and presentation metadata within a publication run; existing correct filters and conditional formatting are retained. New/migrated tabs keep the original setup and validation.
+- The shadow importer reads Sheets in small batches, retains rectangular formatted values and fails on incomplete batch responses. For snapshots with matching content digest and row count, only the generation timestamp is updated; changed content is uploaded in full. Every snapshot is still validated against the source before publication; a validation mismatch triggers a full rewrite and revalidation in the same transaction. Normalized upserts, history, storage guards and website freshness fallback remain unchanged.
+- Existing cron schedules, free hosting, request budgets and secrets remain unchanged.
+
+After merge, check the existing collection workflow logs for `Incremental company publication` and the shadow sync logs for `Snapshot payloads written` and `reused`. Counts describe work avoided, not measured latency. Verify new/closed jobs, application notes/status, and the website's last successful synchronization timestamp.
