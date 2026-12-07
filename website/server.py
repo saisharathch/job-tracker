@@ -61,22 +61,28 @@ _db_idle=[]
 _db_guard=Lock()
 
 @contextmanager
-def db_connect():
+def db_connect(*, read_only=False, fresh=False):
     from database.migrate import connect
     with _db_guard:
-        conn=_db_idle.pop() if _db_idle else None
+        conn=_db_idle.pop() if _db_idle and not fresh else None
     if conn is not None:
         try:
-            conn.execute("select 1")
-            conn.rollback()
+            conn.autocommit=read_only
+            if not read_only:
+                # Never replay writes; check a reused connection before entering
+                # a transaction that may also modify Google Sheets.
+                conn.execute("select 1")
+                conn.rollback()
         except Exception:
             conn.close()
             conn=None
     if conn is None:
         conn=connect()
     try:
+        conn.autocommit=read_only
         yield conn
-        conn.commit()
+        if not read_only:
+            conn.commit()
     except BaseException:
         conn.close()
         raise
@@ -86,6 +92,24 @@ def db_connect():
                 _db_idle.append(conn)
             else:
                 conn.close()
+
+def db_read(sql, params=None, *, many=False):
+    """One autocommit SELECT, with one reconnect on a connection failure.
+
+    Reads still query PostgreSQL every time (including session authorization).
+    No transaction commit or health-check round trip is needed for this path.
+    Only single SELECT statements belong here; writes use db_connect().
+    """
+    from psycopg import OperationalError, InterfaceError
+    for attempt in range(2):
+        try:
+            with db_connect(read_only=True,fresh=attempt>0) as conn:
+                cursor=conn.execute(sql,params)
+                return cursor.fetchall() if many else cursor.fetchone()
+        except (OperationalError,InterfaceError) as exc:
+            state=getattr(exc,"sqlstate",None)
+            if attempt or (state and not state.startswith("08")):
+                raise
 
 def session_failure(exc):
     # Fixed diagnostic labels only; never log raw exceptions or credentials.
@@ -124,8 +148,7 @@ def authorized(request:Request, credentials: HTTPAuthorizationCredentials = Depe
     if request.method not in ("GET","HEAD","OPTIONS"):
         same_origin(request)
     try:
-        with db_connect() as conn:
-            row=conn.execute("select email from tracker_private.sessions where token_hash=%s and expires_at>now()",(token_hash(token),)).fetchone()
+        row=db_read("select email from tracker_private.sessions where token_hash=%s and expires_at>now()",(token_hash(token),))
     except Exception as exc:
         raise session_failure(exc) from None
     if not row:raise HTTPException(401,"Session expired")
@@ -199,7 +222,7 @@ def invalidate_mirror(conn):
 
 def refresh_edited_snapshot(conn,name,values):
     if conn is None:return
-    from database.migrate import digest
+    from database.migrate import digest, upsert_jobs, upsert_applications
     from psycopg.types.json import Jsonb
     headers,rows=values[0],values[1:]
     conn.execute("""insert into tracker_private.snapshots(sheet_name,headers,rows,row_count,digest)
@@ -207,29 +230,23 @@ def refresh_edited_snapshot(conn,name,values):
         headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,
         digest=excluded.digest,imported_at=now()""",
         (name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows])))
-    if headers==sheet.COMPANY_JOB_HEADERS:
-        for raw in rows:
-            row=dict(zip(headers,raw))
-            if row.get("job_key"):
-                conn.execute("""insert into tracker_private.jobs(company,job_key,payload)
-                    values(%s,%s,%s) on conflict(company,job_key) do update
-                    set payload=excluded.payload,imported_at=now()""",(name,row["job_key"],Jsonb(row)))
-    elif name=="Application Tracker" and headers==am.HEADERS:
-        for raw in rows:
-            row=dict(zip(headers,raw))
-            if row.get("job_key"):
-                conn.execute("""insert into tracker_private.applications(job_key,payload)
-                    values(%s,%s) on conflict(job_key) do update
-                    set payload=excluded.payload,imported_at=now()""",(row["job_key"],Jsonb(row)))
+    if headers==sheet.COMPANY_JOB_HEADERS or (name=="Application Tracker" and headers==am.HEADERS):
+        records=[dict(zip(headers,raw)) for raw in rows]
+        with conn.cursor() as cur:
+            # Keep sequential duplicate handling, and avoid rewriting unchanged payloads.
+            if headers==sheet.COMPANY_JOB_HEADERS:
+                upsert_jobs(cur,((name,r["job_key"],r) for r in records if r.get("job_key")))
+            else:
+                upsert_applications(cur,((r["job_key"],r) for r in records if r.get("job_key")))
+
 
 def snapshot_values(name):
     # Optional shadow reads, only for non-mutable reports; stale or unavailable
     # snapshots fall back to the authoritative spreadsheet.
     if not os.getenv("DATABASE_URL") or time.monotonic()<_mirror_disabled_until:return None
     try:
-        with db_connect() as conn:
-            row=conn.execute("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and imported_at=(select completed_at from tracker_private.sync_runs order by id desc limit 1)",(name,)).fetchone()
-            return [row[0],*row[1]] if row else None
+        row=db_read("select headers,rows from tracker_private.snapshots where sheet_name=%s and imported_at>now()-interval '8 hours' and imported_at=(select completed_at from tracker_private.sync_runs order by id desc limit 1)",(name,))
+        return [row[0],*row[1]] if row else None
     except Exception:
         return None
 
@@ -237,9 +254,8 @@ def snapshot_values(name):
 def sync_status(response:Response,user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
     try:
-        with db_connect() as conn:
-            row=conn.execute("""select completed_at,sheet_count,job_count,application_count
-                from tracker_private.sync_runs order by id desc limit 1""").fetchone()
+        row=db_read("""select completed_at,sheet_count,job_count,application_count
+                from tracker_private.sync_runs order by id desc limit 1""")
         if row:
             return {"last_snapshot_at":row[0].isoformat(),"sheet_count":row[1],
                     "job_count":row[2],"application_count":row[3]}
@@ -392,13 +408,12 @@ def mirror_company_rows():
         return None
     try:
         import json
-        with db_connect() as conn:
-            records=conn.execute("""with latest as (select completed_at,sheet_count from tracker_private.sync_runs order by id desc limit 1)
+        records=db_read("""with latest as (select completed_at,sheet_count from tracker_private.sync_runs order by id desc limit 1)
                 select sheet_name,headers,rows from tracker_private.snapshots,latest
                 where imported_at=latest.completed_at and imported_at>now()-interval '8 hours'
                 and latest.sheet_count=(select count(*) from tracker_private.snapshots s where s.imported_at=latest.completed_at)
                 and (sheet_name='Companies' or headers=%s::jsonb)""",
-                (json.dumps(sheet.COMPANY_JOB_HEADERS),)).fetchall()
+                (json.dumps(sheet.COMPANY_JOB_HEADERS),),many=True)
         tabs={name:(headers,rows) for name,headers,rows in records}
         if "Companies" not in tabs:return None
         _,companies=tabs["Companies"]

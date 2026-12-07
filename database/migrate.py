@@ -115,8 +115,57 @@ def collect(sh):
     if "Application Tracker" not in snapshots or not jobs:raise ValueError("Incomplete source")
     return snapshots,jobs,apps
 
-def sync():
+# Keep batches bounded on the free-tier database and retain validation of
+# the actual stored JSON (not just the stored digest).
+VALIDATION_BATCH=8
+
+def upsert_jobs(cur, records):
     from psycopg.types.json import Jsonb
+    cur.executemany("""insert into tracker_private.jobs(company,job_key,payload) values(%s,%s,%s)
+        on conflict(company,job_key) do update set payload=excluded.payload,imported_at=now()
+        where jobs.payload<>excluded.payload""",
+        ((company,key,Jsonb(row)) for company,key,row in records))
+
+def upsert_applications(cur, records):
+    from psycopg.types.json import Jsonb
+    cur.executemany("""insert into tracker_private.applications(job_key,payload) values(%s,%s)
+        on conflict(job_key) do update set payload=excluded.payload,imported_at=now()
+        where applications.payload<>excluded.payload""",
+        ((key,Jsonb(row)) for key,row in records))
+
+def write_snapshots(cur, snapshots):
+    from psycopg.types.json import Jsonb
+    cur.executemany("""insert into tracker_private.snapshots(sheet_name,headers,rows,row_count,digest)
+        values(%s,%s,%s,%s,%s) on conflict(sheet_name) do update set
+        headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,
+        digest=excluded.digest,imported_at=now()""",
+        ((name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows]))
+         for name,(headers,rows) in snapshots.items()))
+
+def validate_snapshots(cur, snapshots):
+    names=list(snapshots)
+    for offset in range(0,len(names),VALIDATION_BATCH):
+        chunk=names[offset:offset+VALIDATION_BATCH]
+        cur.execute("""select sheet_name,headers,rows,row_count,digest
+            from tracker_private.snapshots where sheet_name=any(%s)""",(chunk,))
+        seen=set()
+        for name,h,r,n,d in cur.fetchall():
+            if name not in chunk or name in seen:
+                raise ValueError("Snapshot validation failed")
+            headers,rows=snapshots[name]
+            if n!=len(rows) or d!=digest([h,r]) or d!=digest([headers,rows]):
+                raise ValueError("Snapshot validation failed")
+            seen.add(name)
+        if seen!=set(chunk):
+            raise ValueError("Snapshot validation failed")
+
+def ensure_query_indexes(cur):
+    # Small B-tree indexes for generation checks and sync history cleanup.
+    # Called only by the scheduled importer, not on website startup.
+    cur.execute("create index if not exists tracker_snapshots_generation on tracker_private.snapshots(imported_at)")
+    cur.execute("create index if not exists tracker_sync_runs_completed on tracker_private.sync_runs(completed_at)")
+
+def sync():
     print("Checking PostgreSQL connectivity...",flush=True)
     diagnose_connection()
     with connect() as probe:
@@ -134,17 +183,11 @@ def sync():
             print("Source collected; starting transactional import...",flush=True)
             cur.execute("select pg_database_size(current_database())")
             if cur.fetchone()[0]>300*1024*1024:raise ValueError("Database storage guard")
-            for name,(headers,rows) in snapshots.items():
-                cur.execute("""insert into tracker_private.snapshots(sheet_name,headers,rows,row_count,digest) values(%s,%s,%s,%s,%s)
-                on conflict(sheet_name) do update set headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,digest=excluded.digest,imported_at=now()""",(name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows])))
-            cur.executemany("""insert into tracker_private.jobs(company,job_key,payload) values(%s,%s,%s)
-                on conflict(company,job_key) do update set payload=excluded.payload,imported_at=now() where jobs.payload<>excluded.payload""",[(company,key,Jsonb(row)) for (company,key),row in jobs.items()])
-            cur.executemany("""insert into tracker_private.applications(job_key,payload) values(%s,%s)
-                on conflict(job_key) do update set payload=excluded.payload,imported_at=now() where applications.payload<>excluded.payload""",[(key,Jsonb(row)) for key,row in apps.items()])
-            for name,(headers,rows) in snapshots.items():
-                cur.execute("select headers,rows,row_count,digest from tracker_private.snapshots where sheet_name=%s",(name,))
-                h,r,n,d=cur.fetchone()
-                if n!=len(rows) or d!=digest([h,r]) or d!=digest([headers,rows]):raise ValueError("Snapshot validation failed")
+            ensure_query_indexes(cur)
+            write_snapshots(cur,snapshots)
+            upsert_jobs(cur,((company,key,row) for (company,key),row in jobs.items()))
+            upsert_applications(cur,apps.items())
+            validate_snapshots(cur,snapshots)
             cur.execute("insert into tracker_private.sync_runs(sheet_count,job_count,application_count,payload_bytes) values(%s,%s,%s,%s)",(len(snapshots),len(jobs),len(apps),size))
             cur.execute("delete from tracker_private.sessions where expires_at<=now()")
             cur.execute("delete from tracker_private.sync_runs where completed_at<now()-interval '90 days'")
