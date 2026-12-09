@@ -23,6 +23,9 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
 from tracker.skills import canonical, tokens
+from website.sync_health import RecentTraffic, mirror_status
+
+_traffic = RecentTraffic()
 
 app = FastAPI(title="Private Job Tracker", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
@@ -61,10 +64,16 @@ async def api_timing(request:Request,call_next):
     token=_stages.set(stages)
     try:
         response=await call_next(request)
+    except Exception:
+        _traffic.record(getattr(request.scope.get("route"),"path","unknown"),500,
+                        (time.perf_counter()-started)*1000)
+        raise
     finally:
         _stages.reset(token)
     if request.url.path.startswith("/api/"):
         elapsed=(time.perf_counter()-started)*1000
+        _traffic.record(getattr(request.scope.get("route"),"path","unknown"),
+                        response.status_code,elapsed)
         # Detailed stages are useful for successful requests only. DB time
         # can include authentication, so stage durations are not additive.
         metrics=[f"app;dur={elapsed:.1f}"]
@@ -312,15 +321,21 @@ def snapshot_values(name):
 @app.get("/api/sync-status")
 def sync_status(response:Response,user=Depends(authorized)):
     response.headers["Cache-Control"]="private, no-store"
-    try:
-        row=db_read("""select completed_at,sheet_count,job_count,application_count
-                from tracker_private.sync_runs order by id desc limit 1""")
-        if row:
-            return {"last_snapshot_at":row[0].isoformat(),"sheet_count":row[1],
-                    "job_count":row[2],"application_count":row[3]}
-    except Exception:
-        pass
-    return {"last_snapshot_at":None}
+    configured=bool(os.getenv("DATABASE_URL"))
+    if not configured:
+        result=mirror_status(None,configured=False)
+    else:
+        try:
+            # One indexed query piggybacks on the existing status refresh;
+            # a recent run alone does not prove the generation is readable.
+            row=db_read("""select r.completed_at,r.sheet_count,r.job_count,r.application_count,
+                    (select count(*) from tracker_private.snapshots s where s.imported_at=r.completed_at)
+                    from tracker_private.sync_runs r order by r.id desc limit 1""")
+            result=mirror_status(row,configured=True,paused=time.monotonic()<_mirror_disabled_until)
+        except Exception:
+            result=mirror_status(None,configured=True)
+            result["mirror_status"]="unavailable"
+    return {**result,"recent_api":_traffic.snapshot()}
 
 @app.get("/api/config")
 def config():
