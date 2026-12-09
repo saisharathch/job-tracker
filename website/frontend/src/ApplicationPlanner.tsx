@@ -1,5 +1,6 @@
 import React,{useMemo} from 'react';
 import CompanyMark from './CompanyMark';
+import CompanyLink from './CompanyLink';
 import {applicationPlan,filterActions,utcToday,type ApplicationRow,type ActionKind,type ActionFilter} from './application-planner';
 
 const labels:Record<ActionKind,string>={overdue:'Overdue follow-up',due:'Follow-up today',interview:'Upcoming interview','past-interview':'Review past interview',suggested:'Suggested follow-up',scheduled:'Scheduled follow-up'};
@@ -22,7 +23,7 @@ export default function ApplicationPlanner({rows,visible,onEdit,disabled,mode,se
    <div className="searchpresets" aria-label="Reminder types">{Object.entries(filters).map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>{setMode(key as ActionFilter);setLimit(20)}}>{label}</button>)}</div>
    <p className="resultcount">{actions.length} reminders{actions.length>limit?' · showing '+limit:''}</p>
    {!actions.length?<p className="empty">No reminders match this selection. Add dates from Applications to schedule reminders.</p>:<div className="plannerqueue">{actions.slice(0,limit).map(a=><article key={a.row.job_key+':'+a.kind}>
-    <div className="plannerjob"><CompanyMark company={a.row.company||''}/><div><span className="plannerbadge" data-kind={a.kind}>{labels[a.kind]}</span><h3>{a.row.title||'Application'}</h3><small>{[a.row.company,a.row.tracking_status,a.row.interview_stage].filter(Boolean).join(' · ')}</small><div className="plannerdate">{a.kind==='suggested'?'Suggested after ':''}{a.date}</div></div></div>
+    <div className="plannerjob"><CompanyMark company={a.row.company||''}/><div><span className="plannerbadge" data-kind={a.kind}>{labels[a.kind]}</span><h3>{a.row.title||'Application'}</h3><small><CompanyLink company={a.row.company} careersUrl={a.row.careers_url}/>{[a.row.tracking_status,a.row.interview_stage].filter(Boolean).map((value,i)=><React.Fragment key={i}>{' · '}{value}</React.Fragment>)}</small><div className="plannerdate">{a.kind==='suggested'?'Suggested after ':''}{a.date}</div></div></div>
     <button disabled={disabled} onClick={()=>onEdit(a.row)}>Edit application</button>
    </article>)}</div>}
    {actions.length>limit&&<button onClick={()=>setLimit(limit+20)}>Show 20 more</button>}
