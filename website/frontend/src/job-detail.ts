@@ -2,7 +2,8 @@ type Row=Record<string,string>;
 
 export const detailGroups=[
  {title:'Job overview',keys:['location','role_type','seniority','remote','salary','sponsorship','experience_required','posted_date','age_days','verification_status','collection_status','status']},
- {title:'Match details',keys:['rank','match_score','resume_skill_match_pct','score_basis','match_tier','match_reason','matched_skills','missing_skills','tech_stack']},
+ {title:'Match details',keys:['rank','match_score','skill_match_pct','resume_skill_match_pct','score_basis','match_tier','match_reason','matched_skills','missing_skills','skills_to_review','tech_stack']},
+ {title:'Job requirements and evidence',keys:['evidence_quality','responsibilities','qualifications','experience','application_focus']},
  {title:'Application',keys:['tracking_status','application_date','interview_stage','next_interview_date','follow_up_date','application_notes','notes']},
 ];
 const headerKeys=new Set(['company','title','job_url','careers_url']);

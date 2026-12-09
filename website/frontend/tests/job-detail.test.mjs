@@ -13,3 +13,9 @@ test('multi-location preview preserves full location text for the expandable det
  assert.deepEqual(locationPreview('Texas; Alabama; California; Washington'),{text:'Texas; Alabama',remaining:2});
  assert.deepEqual(locationPreview('Texas; Alabama'),{text:'Texas; Alabama',remaining:0});
 });
+
+test('skill fit and job description evidence appear in their own sections',()=>{
+ const groups=groupDetails({skill_match_pct:'80',match_score:'90',qualifications:'Python required',evidence_quality:'ATS description',skills_to_review:'SQL'});
+ assert.deepEqual(groups.map(g=>g.title),['Match details','Job requirements and evidence']);
+ assert.deepEqual(groups[0].fields.map(f=>f.key),['match_score','skill_match_pct','skills_to_review']);
+});

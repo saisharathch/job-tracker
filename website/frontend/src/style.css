@@ -477,3 +477,16 @@
 @media(min-width:761px) and (max-width:1100px){.workspace .cards.list .job-card{grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "meta" "skills" "actions"}.workspace .cards.list .job-card-actions{justify-content:flex-start}}
 @media(min-width:1101px){.workspace .discovery-split .detailtop{max-height:48%;overflow:auto}}
 @media(max-width:760px){.workspace .job-card .jobtitlebutton{min-height:44px}}
+
+/* Phase 23: compact discovery controls, separate from the server-side Browse Jobs filters. */
+.workspace .report-filters{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 12px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:12px;min-width:0}
+.workspace .report-filters .quick-label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--muted);margin-right:3px}
+.workspace .report-filters button,.workspace .quick-select{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:20px;background:var(--panel);color:var(--ink);font-size:12px;min-height:36px;padding:7px 11px;max-width:100%}
+.workspace .report-filters button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);color:var(--accent);font-weight:650}
+.workspace .quick-select{padding:0 9px}
+.workspace .quick-select select{border:0;box-shadow:none;min-height:34px;padding:5px 2px;background:transparent;color:var(--ink);font:inherit;min-width:0;max-width:100%}
+.workspace .report-filters .quick-hint{flex-basis:100%;font-size:12px;color:var(--muted);line-height:1.4}
+.workspace .report-filters .quick-hint:empty{display:none}
+.workspace .report-filters .reset-quick{color:var(--muted)}
+.workspace .job-verification{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;line-height:1.4}
+@media(max-width:760px){.workspace .report-filters{padding:9px;gap:6px}.workspace .report-filters .quick-label{flex-basis:100%}.workspace .report-filters button,.workspace .quick-select{min-height:44px}.workspace .quick-select select{font-size:16px;min-height:42px}.workspace .report-filters button{white-space:normal;text-align:left}}
