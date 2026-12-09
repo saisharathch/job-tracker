@@ -86,12 +86,24 @@ def synthetic():
             query(q=f"City {i}")
         require(len(index.queries) <= index.QUERY_LIMIT, "Query cache growth regression")
         require(mirror.call_count == 1 and connect.call_count == 0, "Cached searches performed external reads")
+        # Make the authoritative source observably newer than the cached mirror.
+        company, row_number, row = raw[0]
+        sheets.return_value = [(company, row_number, {**row, "title": "Software Engineer II"}), *raw[1:]]
         refreshed, state = measure("Synthetic explicit refresh", lambda: query(refresh=True), 1)
-        require(state == "bypass" and mirror.call_count == 2 and refreshed["total"] == FIXTURE_SIZE, "Refresh did not read source")
+        require(state == "bypass" and refreshed["source"] == "sheets" and refreshed["total"] == FIXTURE_SIZE,
+                "Refresh did not read authoritative source")
+        require(mirror.call_count == 1 and sheets.call_count == 1 and connect.call_count == 1,
+                "Refresh did not bypass mirror or performed duplicate reads")
+        require(refreshed["rows"][0]["title"] == "Software Engineer II" and server._cache["jobs"][2] is not index,
+                "Refresh reused stale data or query index")
+        warm, state = query()
+        require(state == "hit" and warm["rows"] == refreshed["rows"] and sheets.call_count == 1
+                and mirror.call_count == 1 and connect.call_count == 1,
+                "Warm page after refresh performed external reads or lost refreshed data")
         for _ in range(2):
             saved, state = query(saved=True)
             require(state == "bypass" and saved["total"] == FIXTURE_SIZE//10, "Saved Jobs correctness regression")
-        require(sheets.call_count == 2 and connect.call_count == 2 and "saved" not in server._cache, "Mutable reads cached")
+        require(sheets.call_count == 3 and connect.call_count == 3 and mirror.call_count == 1 and "saved" not in server._cache, "Mutable reads cached or mirror accessed")
         print("PASS: payload size, query reuse, bounded cache, explicit refresh and mutable-read budgets.")
         return {"page_bytes": paged_size, "full_bytes": full_size}
 
