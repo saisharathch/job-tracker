@@ -4,6 +4,7 @@ import CompanyMark from './CompanyMark';
 import CompanyLink from './CompanyLink';
 import {displayPostingDate,skillPreview,statusTone,type JobRow} from './workspace-ui';
 import {locationPreview} from './job-detail';
+import {verificationLabel} from './discovery-filters';
 
 type Props={row:JobRow;active:boolean;score:React.ReactNode;status:string;listingUrl:string;onSelect:()=>void;onSave?:()=>void;onApply?:()=>void;onEdit?:()=>void;disabled:boolean};
 export default function JobCard({row,active,score,status,listingUrl,onSelect,onSave,onApply,onEdit,disabled}:Props){
@@ -11,6 +12,7 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
  const loc=row.location?locationPreview(row.location):null;
  const saved=row.tracking_status==='Interested';
  const date=displayPostingDate(row.posted_date);
+ const verification=verificationLabel(row);
  return <article className={'job-card'+(active?' activejob':'')} aria-label={row.title||row.company||'Record'}>
   <div className="job-card-top">
    <CompanyMark company={row.company||''}/>
@@ -23,6 +25,7 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
   <div className="job-card-meta">
    {score&&<div className="job-score">{score}</div>}
    {status&&<span className="job-status" data-tone={statusTone(status)}><span aria-hidden="true"/>{status}</span>}
+   {verification&&verification.toLowerCase()!==status.toLowerCase()&&<span className="job-verification">{verification}</span>}
    {date&&<span className="job-date"><CalendarDays size={13} aria-hidden="true"/>{date}</span>}
    {row.total_applications&&<span className="job-date">{row.total_applications} applications</span>}
   </div>
