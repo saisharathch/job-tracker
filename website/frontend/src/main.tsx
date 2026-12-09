@@ -20,6 +20,7 @@ import {SavedSearches,ProductivityPanel,CsvExport} from './Productivity';
 import type {SearchSettings} from './productivity';
 import {addDays,utcToday,type ActionFilter} from './application-planner';
 import {PageRequests} from './page-cache';
+import SalaryRangeFilters from './SalaryRangeFilters';
 import {browseJobsPath,defaultAdvancedFilters,activeAdvancedCount,type AdvancedFilters} from './job-search';
 
 const CareerDashboard=lazy(()=>import('./CareerDashboard'));
@@ -27,7 +28,7 @@ const MatchAlerts=lazy(()=>import('./MatchAlerts'));
 const AnalyticsSummary=lazy(()=>import('./AnalyticsSummary'));
 
 type Row=Record<string,string>;
-type Data={columns:string[],rows:Row[],updated_at:string,source?:string,transport?:Backend,total?:number,record_count?:number,facets?:{companies:string[],locations:string[],statuses:string[],roles?:string[],skills?:string[],sponsorships?:string[]}};
+type Data={columns:string[],rows:Row[],updated_at:string,source?:string,transport?:Backend,total?:number,record_count?:number,facets?:{companies:string[],locations:string[],statuses:string[],roles?:string[],skills?:string[],sponsorships?:string[],salary_periods?:{annual:number,hourly:number,unspecified:number}}};
 type GIS={initialize:(c:{client_id:string,callback:(r:{credential:string})=>void})=>void,renderButton:(el:HTMLElement,opts:object)=>void,disableAutoSelect:()=>void};
 declare global {interface Window {google?:{accounts:{id:GIS}}}}
 const views=[['dashboard','Career dashboard'],['matches','Top matches'],['jobs','Browse jobs'],['saved','Saved jobs'],['digest','Daily digest'],['applications','Applications'],['planner','Application planner'],['board','Application board'],['insights','Job insights'],['analytics','Analytics'],['followups','Follow-ups'],['audit','Discovery audit'],['unknown','Unknown dates']];
@@ -223,6 +224,7 @@ function App(){
     <label>Employment evidence<select value={advanced.employment||''} onChange={e=>changeAdvanced('employment',e.target.value)}><option value="">Any type</option>{['full-time','part-time','contract','internship','unknown'].map(type=><option key={type} value={type}>{type==='unknown'?'Not specified':type}</option>)}</select></label>
     <label>Work arrangement<select value={advanced.remoteOnly?'remote':'any'} onChange={e=>changeAdvanced('remoteOnly',e.target.value==='remote')}><option value="any">Any arrangement</option><option value="remote">Marked remote</option></select></label>
    </div>
+   <SalaryRangeFilters value={advanced.salaryRange} counts={facets?.salary_periods} onApply={range=>changeAdvanced('salaryRange',range)}/>
   </details>
   <SavedSearches key={token} account={token} settings={{query,company,location,status,sort,advanced}} onApply={applySearch}/>
   <small>All words in your search must match. Resume fit uses stored skill evidence, not hiring probability; sponsorship must be confirmed on the official listing.</small>

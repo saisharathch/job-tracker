@@ -24,6 +24,7 @@ from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
 from tracker.skills import canonical, tokens
 from website.sync_health import RecentTraffic, mirror_status
+from website.salary import parse_salary, salary_overlaps
 from tracker import snapshot_reads
 
 _traffic = RecentTraffic()
@@ -566,20 +567,23 @@ class JobPageIndex:
         self.skills=[{canonical(t) for t in tokens(r.get("tech_stack","")) if not t.endswith("*")} for r in rows]
         self.resume=[resume_score(r) for r in rows]
         self.ages=[age_of(r,today) for r in rows]
+        self.salaries=[parse_salary(r.get("salary")) for r in rows]
         self.facets={"companies":sorted({r["company"] for r in rows if r.get("company")}),
                      "locations":sorted({r["location"] for r in rows if r.get("location")}),
                      "statuses":sorted({status for _,status in self.index if status}),
                      "roles":sorted({r["role_type"] for r in rows if r.get("role_type")}),
                      "sponsorships":sorted({r["sponsorship"] for r in rows if r.get("sponsorship")}),
-                     "skills":sorted(set().union(*self.skills)) if self.skills else []}
+                     "skills":sorted(set().union(*self.skills)) if self.skills else [],
+                     "salary_periods":{period:sum(p is not None and p[2]==period for p in self.salaries)
+                                       for period in ("annual","hourly","unspecified")}}
         self.queries=OrderedDict()
         self.guard=Lock()
 
-    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0,salary_only=False,employment=""):
+    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0,salary_only=False,employment="",salary_period="",salary_min=None,salary_max=None):
         # Match all words regardless of their order; quoted/regex search is not required.
         terms=tuple(sorted(set(q.casefold().split())))
         skill=canonical(skill)
-        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match,salary_only,employment)
+        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match,salary_only,employment,salary_period,salary_min,salary_max)
         # Lock only this generation's CPU work; no network I/O under this lock.
         with self.guard:
             rows=self.queries.get(key)
@@ -597,6 +601,7 @@ class JobPageIndex:
                       (not max_age_days or (self.ages[n] is not None and 0<=self.ages[n]<max_age_days)) and
                       (not min_match or (self.resume[n] is not None and self.resume[n]>=min_match)) and
                       (not salary_only or salary_stated(r)) and
+                      salary_overlaps(self.salaries[n],salary_period,salary_min,salary_max) and
                       (not employment or employment_evidence(r)==employment) and
                       (not terms or all(term in self.search_text[n] for term in terms))]
                 if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
@@ -632,8 +637,15 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          role:Annotated[str,Query(max_length=100)]="",skill:Annotated[str,Query(max_length=100)]="",
          sponsorship:Annotated[str,Query(max_length=100)]="",remote_only:bool=False,
          max_age_days:Annotated[int,Query(ge=0,le=30)]=0,min_match:Annotated[int,Query(ge=0,le=100)]=0,
-         salary_only:bool=False,employment:Annotated[str,Query(pattern="^(|full-time|part-time|contract|internship|unknown)$")]=""):
-    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match,salary_only=salary_only,employment=employment)
+         salary_only:bool=False,employment:Annotated[str,Query(pattern="^(|full-time|part-time|contract|internship|unknown)$")]="",
+         salary_period:Annotated[str,Query(pattern="^(|annual|hourly|unspecified)$")]="",
+         salary_min:Annotated[int|None,Query(ge=1,le=10000000)]=None,
+         salary_max:Annotated[int|None,Query(ge=1,le=10000000)]=None):
+    if bool(salary_period)!=(salary_min is not None or salary_max is not None):
+        raise HTTPException(422,"Choose a salary period and at least one amount")
+    if salary_min is not None and salary_max is not None and salary_min>salary_max:
+        raise HTTPException(422,"Minimum salary cannot exceed maximum salary")
+    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match,salary_only=salary_only,employment=employment,salary_period=salary_period,salary_min=salary_min,salary_max=salary_max)
     if limit is None and (any(filters.values()) or sort=="recommended"):
         limit=20  # advanced requests are always bounded, even without an explicit limit
     response.headers["Cache-Control"]="private, no-store"

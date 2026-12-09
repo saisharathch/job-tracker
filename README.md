@@ -310,3 +310,7 @@ The private website is available at [Job Tracker](https://job-tracker-ekl.pages.
 | 34 | Installable web app with a generic offline screen; private data is not cached by the service worker. |
 
 See [career workspace usage and verification](website/CAREER_WORKSPACE.md) for setup, limitations and expected behavior.
+
+## Phase 35 — salary-range search
+
+Browse jobs → Advanced filters supports minimum and maximum advertised USD/$ pay, separated into explicit annual, explicit hourly, and unspecified periods. Filtering uses range overlap before server pagination, counts parseable evidence, retains raw pay text, and works with saved searches. No exchange-rate or hourly-to-yearly conversion, inferred missing salaries, new service, or schema migration. Verify amounts and employment terms on the employer listing.
