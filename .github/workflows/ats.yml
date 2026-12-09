@@ -132,6 +132,13 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
+      - name: Check generated discovery reports
+        if: ${{ success() }}
+        run: python -m tracker.collection_checks
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+
   mirror:
     # Invoke directly as a dependent job instead of relying on delivery of a
     # secondary workflow_run event. Failed/partial collection never publishes
