@@ -64,7 +64,7 @@ def run():
     for c in sheet.read_companies(tabs["Companies"]):
         if not c["enabled"] or c["company"] not in tabs: continue
         values=tabs[c["company"]].get_all_values()
-        if not values or values[0]!=sheet.COMPANY_JOB_HEADERS: continue
+        if not values or not sheet.company_headers(values[0]): continue
         rows.extend(dict(zip(values[0],r)) for r in values[1:])
     result=review_rows(rows,datetime.now(timezone.utc).date())
     sheet.refresh_view(sh,"Unknown Posting Date",REVIEW_HEADERS,result)

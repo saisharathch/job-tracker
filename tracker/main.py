@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from . import aggregators, config, custom, filters, matcher, sheet, chewy, enrich
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from . import posting_dates
+from .compensation import employment_type
 
 
 def to_row(job, match):
@@ -25,7 +26,7 @@ def to_row(job, match):
         "tech_stack": match["tech_stack"], "match_tier": match["match_tier"],
         "match_score": match["match_score"], "match_reason": match["match_reason"],
         "location": job.location, "remote": "Yes" if job.remote else "",
-        "salary": job.salary, "posted_date": job.posted, "job_url": job.url,
+        "salary": job.salary, "employment_type": employment_type(job.employment_type, job.description, job.title) or "unknown", "posted_date": job.posted, "job_url": job.url,
         "source": job.ats, "sponsorship": filters.sponsorship_status(job.description),
     }
 
@@ -44,7 +45,7 @@ def match_all(jobs, rejected=None, audit=None):
     for j in jobs:
         key = j.key
         # Identical observations need not repeat expensive JD classification.
-        signature = (key,j.company,j.title,j.location,j.description,j.posted,j.url,j.salary,j.remote)
+        signature = (key,j.company,j.title,j.location,j.description,j.posted,j.url,j.salary,j.remote,str(j.employment_type))
         if signature in seen:
             continue
         seen.add(signature)
@@ -86,7 +87,7 @@ def match_all(jobs, rejected=None, audit=None):
             continue
         # Fullest qualifying description wins; stable tie break independent of
         # adapter order. Exact posting dates are merged conservatively below.
-        preference = (len(j.description.strip()),bool(posted),j.title,j.location,j.url,j.description,j.salary,j.remote)
+        preference = (len(j.description.strip()),bool(posted),j.title,j.location,j.url,j.description,j.salary,j.remote,str(j.employment_type))
         if key not in quality or preference > quality[key]:
             row = to_row(j,m)
             out[key] = row

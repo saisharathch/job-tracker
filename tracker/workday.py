@@ -119,7 +119,7 @@ def fetch(token, company, request=request_json):
         posted = workday_date(info,entry)
         remote = "remote" in (str(info.get("remoteType",""))+" "+location).lower()
         jobs[jid] = Job("workday", token_for(token), company, jid, info.get("title") or title,
-                        location, "", find_salary(desc), posted, root+"/"+site+path, desc, remote)
+                        location, "", find_salary(desc), posted, root+"/"+site+path, desc, remote, info.get("timeType") or entry.get("timeType"))
     print(f"{company}: {detail_count} detail requests, {len(jobs)} eligible complete postings", flush=True)
     return list(jobs.values())
 

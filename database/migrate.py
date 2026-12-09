@@ -129,7 +129,7 @@ def collect(sh):
                 row=dict(zip(headers,raw));key=row.get("job_key")
                 if not key or key in apps:raise ValueError("Missing or duplicate application key")
                 apps[key]=row
-        if headers==sheet.COMPANY_JOB_HEADERS:
+        if sheet.company_headers(headers):
             for raw in rows:
                 if not any(raw):continue
                 row=dict(zip(headers,raw));key=(name,row.get("job_key"))

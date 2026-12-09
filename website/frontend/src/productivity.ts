@@ -1,4 +1,4 @@
-import type {AdvancedFilters} from './job-search';
+import {normalizeSalaryRange,type AdvancedFilters} from './job-search.ts';
 import type {ApplicationRow} from './application-planner';
 
 export type SearchSettings={query:string;company:string;location:string;status:string;sort:string;advanced:AdvancedFilters};
@@ -11,11 +11,11 @@ const str=(v:unknown,max=500):string=>typeof v==='string'?v.slice(0,max):'';
 const choice=(v:unknown,allowed:number[])=>typeof v==='number'&&allowed.includes(v)?v:0;
 export function normalizeSearch(value:unknown):SearchSettings{
  const s=object(value), a=object(s.advanced);
- const sort=str(s.sort);
+ const sort=str(s.sort),salaryRange=normalizeSalaryRange(a.salaryRange);
  return {query:str(s.query),company:str(s.company),location:str(s.location),status:str(s.status),
   sort:['default','recent','score','company','recommended'].includes(sort)?sort:'default',
   advanced:{role:str(a.role,100),skill:str(a.skill,100),sponsorship:str(a.sponsorship,100),remoteOnly:a.remoteOnly===true,
-   maxAgeDays:choice(a.maxAgeDays,[0,1,7,14,30]),minMatch:choice(a.minMatch,[0,50,70,80,90,100]),...(a.salaryOnly===true?{salaryOnly:true}:{}),...(['full-time','part-time','contract','internship','unknown'].includes(str(a.employment))?{employment:str(a.employment)}:{})}};
+   maxAgeDays:choice(a.maxAgeDays,[0,1,7,14,30]),minMatch:choice(a.minMatch,[0,50,70,80,90,100]),...(salaryRange?{salaryRange}:{}),...(a.salaryOnly===true?{salaryOnly:true}:{}),...(['full-time','part-time','contract','internship','unknown'].includes(str(a.employment))?{employment:str(a.employment)}:{})}};
 }
 export function normalizeGoal(value:unknown):number|null{
  return typeof value==='number'&&Number.isInteger(value)&&value>=1&&value<=500?value:null;

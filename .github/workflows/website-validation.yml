@@ -40,6 +40,7 @@ jobs:
         with:
           node-version: '22'
       - run: pip install -r website/requirements.txt
+      - run: python -m unittest discover -s tests -p test_compensation.py -v
       - run: python -m unittest discover -s website/tests -v
         env:
           EDGE_TEST_DATABASE_URL: postgresql://postgres:local-ci-only@localhost:5432/edge_test

@@ -24,6 +24,7 @@ from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
 from tracker.skills import canonical, tokens
 from website.sync_health import RecentTraffic, mirror_status
+from website.salary import parse_salary, salary_overlaps
 from tracker import snapshot_reads
 
 _traffic = RecentTraffic()
@@ -299,11 +300,11 @@ def refresh_edited_snapshot(conn,name,values):
         headers=excluded.headers,rows=excluded.rows,row_count=excluded.row_count,
         digest=excluded.digest,imported_at=now()""",
         (name,Jsonb(headers),Jsonb(rows),len(rows),digest([headers,rows])))
-    if headers==sheet.COMPANY_JOB_HEADERS or (name=="Application Tracker" and headers==am.HEADERS):
+    if sheet.company_headers(headers) or (name=="Application Tracker" and headers==am.HEADERS):
         records=[dict(zip(headers,raw)) for raw in rows]
         with conn.cursor() as cur:
             # Keep sequential duplicate handling, and avoid rewriting unchanged payloads.
-            if headers==sheet.COMPANY_JOB_HEADERS:
+            if sheet.company_headers(headers):
                 upsert_jobs(cur,((name,r["job_key"],r) for r in records if r.get("job_key")))
             else:
                 upsert_applications(cur,((r["job_key"],r) for r in records if r.get("job_key")))
@@ -469,8 +470,7 @@ def company_rows(sh,include_disabled=False):
     names=[n for n in names if n in tabs]
     if not names:return result
     from gspread.utils import rowcol_to_a1
-    last=rowcol_to_a1(1,len(sheet.COMPANY_JOB_HEADERS))[:-1]
-    ranges=["'"+n.replace("'","''")+"'!A:"+last for n in names]
+    ranges=["'"+n.replace("'","''")+"'!A:"+rowcol_to_a1(1,min(tabs[n].col_count,len(sheet.COMPANY_JOB_HEADERS)))[:-1] for n in names]
     for offset in range(0,len(names),20):
         chunk=names[offset:offset+20]
         payload=sh.values_batch_get(ranges[offset:offset+20])
@@ -478,9 +478,9 @@ def company_rows(sh,include_disabled=False):
         if len(entries)!=len(chunk):raise ValueError("Incomplete company batch")
         for name,entry in zip(chunk,entries):
             vals=entry.get("values",[])
-            if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:
+            if not vals or not sheet.company_headers(vals[0]):
                 vals=tabs[name].get_all_values()
-            if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:
+            if not vals or not sheet.company_headers(vals[0]):
                 raise ValueError("Company schema mismatch")
             result.extend((name,n,dict(zip(vals[0],row))) for n,row in enumerate(vals[1:],2) if row)
     return result
@@ -495,8 +495,8 @@ def mirror_company_rows():
                 select sheet_name,headers,rows from tracker_private.snapshots,latest
                 where imported_at=latest.completed_at and imported_at>now()-interval '8 hours'
                 and latest.sheet_count=(select count(*) from tracker_private.snapshots s where s.imported_at=latest.completed_at)
-                and (sheet_name='Companies' or headers=%s::jsonb)""",
-                (json.dumps(sheet.COMPANY_JOB_HEADERS),),many=True)
+                and (sheet_name='Companies' or headers=%s::jsonb or headers=%s::jsonb)""",
+                (json.dumps(sheet.COMPANY_JOB_HEADERS),json.dumps(sheet.PRE_EMPLOYMENT_HEADERS)),many=True)
         return snapshot_reads.canonical_rows({name:(headers,rows) for name,headers,rows in records})
     except Exception:
         return None
@@ -538,19 +538,8 @@ def salary_stated(row):
 
 
 def employment_evidence(row):
-    # Only explicit evidence: do not infer full-time from a typical job title.
-    value=str(row.get("employment_type") or "").strip().casefold()
-    # Existing schemas do not collect employment type separately. Only an
-    # explicit parenthetical/suffix marker or clear internship title qualifies.
-    if not value:
-        title=str(row.get("title") or "").casefold()
-        import re
-        match=re.search(r"(?:\(|\[|\s[-–—]\s)(full[ -]time|part[ -]time|contract|contractor|temporary|internship|intern)(?:[)\]]|$)",title)
-        value=match.group(1) if match else ("intern" if re.search(r"\b(?:intern|internship)$",title.strip()) else "")
-    import re
-    for label,pattern in (("internship",r"\b(?:internship|intern)\b"),("part-time",r"\bpart[ -]time\b"),("full-time",r"\bfull[ -]time\b"),("contract",r"\b(?:contractor|contract|temporary)\b")):
-        if re.search(pattern,value):return label
-    return "unknown"
+    from tracker.compensation import employment_type
+    return employment_type(row.get("employment_type"), title=row.get("title")) or "unknown"
 
 
 class JobPageIndex:
@@ -566,20 +555,25 @@ class JobPageIndex:
         self.skills=[{canonical(t) for t in tokens(r.get("tech_stack","")) if not t.endswith("*")} for r in rows]
         self.resume=[resume_score(r) for r in rows]
         self.ages=[age_of(r,today) for r in rows]
+        self.salaries=[parse_salary(r.get("salary")) for r in rows]
+        self.employment=[employment_evidence(r) for r in rows]
         self.facets={"companies":sorted({r["company"] for r in rows if r.get("company")}),
                      "locations":sorted({r["location"] for r in rows if r.get("location")}),
                      "statuses":sorted({status for _,status in self.index if status}),
                      "roles":sorted({r["role_type"] for r in rows if r.get("role_type")}),
                      "sponsorships":sorted({r["sponsorship"] for r in rows if r.get("sponsorship")}),
-                     "skills":sorted(set().union(*self.skills)) if self.skills else []}
+                     "skills":sorted(set().union(*self.skills)) if self.skills else [],
+                     "salary_periods":{period:sum(p is not None and p[2]==period for p in self.salaries)
+                                       for period in ("annual","hourly","unspecified")},
+                     "employment_counts":{kind:self.employment.count(kind) for kind in ("full-time","part-time","contract","internship","unknown")}}
         self.queries=OrderedDict()
         self.guard=Lock()
 
-    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0,salary_only=False,employment=""):
+    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0,salary_only=False,employment="",salary_period="",salary_min=None,salary_max=None):
         # Match all words regardless of their order; quoted/regex search is not required.
         terms=tuple(sorted(set(q.casefold().split())))
         skill=canonical(skill)
-        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match,salary_only,employment)
+        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match,salary_only,employment,salary_period,salary_min,salary_max)
         # Lock only this generation's CPU work; no network I/O under this lock.
         with self.guard:
             rows=self.queries.get(key)
@@ -597,7 +591,8 @@ class JobPageIndex:
                       (not max_age_days or (self.ages[n] is not None and 0<=self.ages[n]<max_age_days)) and
                       (not min_match or (self.resume[n] is not None and self.resume[n]>=min_match)) and
                       (not salary_only or salary_stated(r)) and
-                      (not employment or employment_evidence(r)==employment) and
+                      salary_overlaps(self.salaries[n],salary_period,salary_min,salary_max) and
+                      (not employment or self.employment[n]==employment) and
                       (not terms or all(term in self.search_text[n] for term in terms))]
                 if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
                 elif sort=="score":rows.sort(key=job_score,reverse=True)
@@ -632,8 +627,15 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          role:Annotated[str,Query(max_length=100)]="",skill:Annotated[str,Query(max_length=100)]="",
          sponsorship:Annotated[str,Query(max_length=100)]="",remote_only:bool=False,
          max_age_days:Annotated[int,Query(ge=0,le=30)]=0,min_match:Annotated[int,Query(ge=0,le=100)]=0,
-         salary_only:bool=False,employment:Annotated[str,Query(pattern="^(|full-time|part-time|contract|internship|unknown)$")]=""):
-    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match,salary_only=salary_only,employment=employment)
+         salary_only:bool=False,employment:Annotated[str,Query(pattern="^(|full-time|part-time|contract|internship|unknown)$")]="",
+         salary_period:Annotated[str,Query(pattern="^(|annual|hourly|unspecified)$")]="",
+         salary_min:Annotated[int|None,Query(ge=1,le=10000000)]=None,
+         salary_max:Annotated[int|None,Query(ge=1,le=10000000)]=None):
+    if bool(salary_period)!=(salary_min is not None or salary_max is not None):
+        raise HTTPException(422,"Choose a salary period and at least one amount")
+    if salary_min is not None and salary_max is not None and salary_min>salary_max:
+        raise HTTPException(422,"Minimum salary cannot exceed maximum salary")
+    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match,salary_only=salary_only,employment=employment,salary_period=salary_period,salary_min=salary_min,salary_max=salary_max)
     if limit is None and (any(filters.values()) or sort=="recommended"):
         limit=20  # advanced requests are always bounded, even without an explicit limit
     response.headers["Cache-Control"]="private, no-store"
@@ -682,7 +684,7 @@ def update_status(body:StatusPatch,user=Depends(authorized)):
                 if body.company not in names:raise HTTPException(404,"Company not found")
                 ws=sh.worksheet(body.company)
                 vals=ws.get_all_values()
-                if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS:raise HTTPException(409,"Company schema mismatch")
+                if not vals or not sheet.company_headers(vals[0]):raise HTTPException(409,"Company schema mismatch")
                 rows=[(n,dict(zip(vals[0],r))) for n,r in enumerate(vals[1:],2) if r]
                 matches=[(n,r) for n,r in rows if r.get("job_key")==body.job_key]
                 # The register may retain an older exact URL alias; resolve only within the same company.

@@ -28,6 +28,23 @@ class PublicationTests(unittest.TestCase):
                    "values":[["New",""]]}]
         self.assertEqual(sheet.plan_cell_updates([(2,new)],[(2,old)],sheet.COMPANY_JOB_HEADERS),expected)
 
+    def test_employment_column_appends_without_touching_manual_cells(self):
+        ws=MagicMock(col_count=len(sheet.PRE_EMPLOYMENT_HEADERS))
+        ws.row_values.return_value=sheet.PRE_EMPLOYMENT_HEADERS
+        sheet.append_report_headers(ws,sheet.PRE_EMPLOYMENT_HEADERS,sheet.COMPANY_JOB_HEADERS)
+        ws.resize.assert_called_once_with(cols=len(sheet.COMPANY_JOB_HEADERS))
+        ws.update.assert_called_once_with([["employment_type"]],"Z1",value_input_option="RAW")
+        self.assertEqual(sheet.COMPANY_JOB_HEADERS[:-1],sheet.PRE_EMPLOYMENT_HEADERS)
+        old=row(job_key="a",tracking_status="Applied",notes="private")
+        new={**old,"employment_type":"full-time","tracking_status":"New","notes":""}
+        self.assertEqual(sheet.plan_cell_updates([(2,new)],[(2,old)],sheet.COMPANY_JOB_HEADERS),
+                         [{"range":"Z2:Z2","values":[["full-time"]]}])
+        ws.reset_mock()
+        sheet.apply_changes(ws,[(2,new)],[],sheet.COMPANY_JOB_HEADERS)
+        ranges=ws.batch_update.call_args.args[0]
+        self.assertEqual([entry["range"] for entry in ranges],["A2:W2","Z2:Z2"])
+        self.assertEqual(ranges[-1]["values"],[["full-time"]])
+
     def test_unchanged_rows_make_no_write(self):
         ws=MagicMock()
         old=row(job_key="a",last_seen="now")

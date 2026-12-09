@@ -92,15 +92,8 @@ def _location(p):
 
 
 def _salary(p, desc):
-    bs = p.get("baseSalary")
-    if isinstance(bs, dict):
-        v = bs.get("value") if isinstance(bs.get("value"), dict) else {}
-        lo, hi = v.get("minValue"), v.get("maxValue")
-        if lo or hi:
-            sym = "$" if (bs.get("currency") or "USD") == "USD" else (bs.get("currency") or "") + " "
-            amt = "-".join(f"{sym}{float(x):,.0f}" for x in (lo, hi) if x)
-            return f"{amt}/{str(v.get('unitText', '')).lower()}".rstrip("/")
-    return find_salary(desc)
+    from .compensation import structured_salary
+    return structured_salary(p.get("baseSalary")) or find_salary(desc)
 
 
 def to_job(p, page_url, company):
@@ -117,7 +110,7 @@ def to_job(p, page_url, company):
         or hashlib.sha1((p.get("url") or page_url).encode()).hexdigest()[:12]
     host = urlparse(page_url).netloc
     return Job("custom", host, company, jid, title, loc, "", _salary(p, desc),
-               str(p.get("datePosted") or "")[:10], p.get("url") or page_url, desc, remote)
+               str(p.get("datePosted") or "")[:10], p.get("url") or page_url, desc, remote, p.get("employmentType"))
 
 
 def candidate_links(html, base):

@@ -35,7 +35,7 @@ def run():
     for company in sorted({r.get("company") for r in ranked if r.get("company")}):
         if company not in tabs: continue
         vals=tabs[company].get_all_values()
-        if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS: continue
+        if not vals or not sheet.company_headers(vals[0]): continue
         for raw in vals[1:]:
             r=dict(zip(vals[0],raw))
             if r.get("job_key"): sources[r["job_key"]]=r

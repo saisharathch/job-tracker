@@ -51,3 +51,10 @@ test('CSV quotes text and defangs spreadsheet formula prefixes',()=>{
  assert.ok(!csv.includes('private'));
  assert.ok(!exportColumns(true).includes('application_notes'));assert.ok(exportColumns(true,true).includes('application_notes'));assert.ok(!exportColumns(false,true).includes('application_notes'));
 });
+
+test('salary ranges survive preset normalization without invalid or invented values',()=>{
+ const salaryRange={period:'annual',min:120000,max:180000};
+ const filtered={...settings,advanced:{...settings.advanced,salaryRange}};
+ assert.deepEqual(normalizeSearch(filtered),filtered);
+ assert.equal(normalizeSearch({...filtered,advanced:{...filtered.advanced,salaryRange:{period:'annual',min:180000,max:120000}}}).advanced.salaryRange,undefined);
+});

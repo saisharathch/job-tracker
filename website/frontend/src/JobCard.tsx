@@ -29,6 +29,8 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
    {verification&&verification.toLowerCase()!==status.toLowerCase()&&<span className="job-verification">{verification}</span>}
    {date&&<span className="job-date"><CalendarDays size={13} aria-hidden="true"/>{date}</span>}
    {row.job_key&&evidence.tone!=='neutral'&&<span className="job-status" data-tone={evidence.tone}>{evidence.label}</span>}
+   {row.employment_type?.trim()&&row.employment_type!=='unknown'&&<span className="job-status">{row.employment_type}</span>}
+   {row.salary?.trim()&&<span className="job-salary" title={row.salary}>Pay: {row.salary.length>100?row.salary.slice(0,100)+'…':row.salary}</span>}
    {row.total_applications&&<span className="job-date">{row.total_applications} applications</span>}
   </div>
   {skills.visible.length>0&&<div className="job-skills" title={row.tech_stack}>{skills.visible.map(skill=><span key={skill}>{skill}</span>)}{skills.remaining>0&&<span>+{skills.remaining} more</span>}</div>}
