@@ -20,6 +20,18 @@ class EdgeMatchesTests(unittest.TestCase):
         self.assertEqual(result["source"],"postgresql")
         self.assertEqual(snapshot_reads.match_values([headers,*raw],snapshot_reads.canonical_rows(snapshots),today),[headers,raw[0]])
 
+    def test_mixed_schema_generation_remains_readable(self):
+        old=sheet.PRE_EMPLOYMENT_HEADERS
+        new=sheet.COMPANY_JOB_HEADERS
+        def raw(headers,name,key):
+            record={"company":name,"job_key":key,"title":"Engineer","employment_type":"full-time"}
+            return [record.get(h,"") for h in headers]
+        rows=snapshot_reads.canonical_rows({"Companies":(["company"],[["Old"],["New"]]),
+                 "Old":(old,[raw(old,"Old","old")]),"New":(new,[raw(new,"New","new")])})
+        self.assertEqual([row["job_key"] for _,_,row in rows],["old","new"])
+        self.assertNotIn("employment_type",rows[0][2])
+        self.assertEqual(rows[1][2]["employment_type"],"full-time")
+
     def test_missing_or_disabled_canonical_source_falls_back(self):
         self.assertIsNone(snapshot_reads.edge_matches({"Top Matches":(["job_key"],[])},date(2026,12,8)))
         self.assertIsNone(snapshot_reads.edge_matches({"Companies":(["Company"],[["Acme","","","","FALSE"]]),"Top Matches":(["company","job_key"],[])},date(2026,12,8)))

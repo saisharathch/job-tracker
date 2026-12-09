@@ -2,7 +2,8 @@
 import os,re
 from datetime import datetime,timezone,date
 from . import sheet,eligibility,posting_freshness
-HEADERS=["rank","match_score","score_basis","company","title","posted_date","age_days","verification_status","location","role_type","experience_required","sponsorship","tech_stack","skill_match_pct","matched_skills","missing_skills","job_url","job_key"]
+OLD_HEADERS=["rank","match_score","score_basis","company","title","posted_date","age_days","verification_status","location","role_type","experience_required","sponsorship","tech_stack","skill_match_pct","matched_skills","missing_skills","job_url","job_key"]
+HEADERS=OLD_HEADERS+["salary","employment_type"]
 from .skills import tokens, skill_match, role_key
 def rank(row,today,skills,years=None,roles=(),domains=()):
     if not posting_freshness.available(row,today) or eligibility.stored_reason(row): return None
@@ -21,7 +22,7 @@ def rank(row,today,skills,years=None,roles=(),domains=()):
     # Domain is not inferred from employer name or title alone.
     score=round(sum(w*v for w,v,_ in components)/sum(w for w,_,_ in components)) if match is not None else None
     basis=", ".join(k for _,_,k in components) if score is not None else "Unscored: resume skills or job stack unavailable"
-    return [score if score is not None else "",basis,row.get("company",""),row.get("title",""),row["posted_date"],age,row["status"],row.get("location",""),row.get("role_type",""),exp,row.get("sponsorship",""),row.get("tech_stack",""),match if match is not None else "",", ".join(sorted(matched)),", ".join(sorted(missing)),row.get("job_url",""),row.get("job_key","")]
+    return [score if score is not None else "",basis,row.get("company",""),row.get("title",""),row["posted_date"],age,row["status"],row.get("location",""),row.get("role_type",""),exp,row.get("sponsorship",""),row.get("tech_stack",""),match if match is not None else "",", ".join(sorted(matched)),", ".join(sorted(missing)),row.get("job_url",""),row.get("job_key",""),row.get("salary",""),row.get("employment_type","")]
 def build(rows,today,skills,years=None,roles=()):
     ranked=[]; seen=set()
     for row in rows:
@@ -42,13 +43,15 @@ def run():
     for c in sheet.read_companies(tabs["Companies"]):
         if not c["enabled"] or c["company"] not in tabs: continue
         vals=tabs[c["company"]].get_all_values()
-        if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS: continue
+        if not vals or not sheet.company_headers(vals[0]): continue
         rows.extend(dict(zip(vals[0],r)) for r in vals[1:])
     result=build(rows,today,skills,years,roles)
+    ws=sheet._get_or_create(sh,"Top Matches",HEADERS)
+    sheet.append_report_headers(ws, OLD_HEADERS, HEADERS)
     sheet.refresh_view(sh,"Top Matches",HEADERS,result)
     ws=sh.worksheet("Top Matches")
     ws.show(); ws.freeze(rows=1)
-    ws.format("A1:R1",{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"})
+    ws.format("A1:T1",{"backgroundColor":{"red":.1,"green":.26,"blue":.23},"textFormat":{"bold":True,"foregroundColor":{"red":1,"green":1,"blue":1}},"wrapStrategy":"WRAP"})
     home=tabs["Home"]
     # Link is outside existing checkbox and metric columns.
     if home.col_count<11: home.resize(cols=11)

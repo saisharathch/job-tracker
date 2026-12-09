@@ -40,6 +40,7 @@ class Job:
     url: str
     description: str
     remote: bool
+    employment_type: object = None
 
     @property
     def key(self) -> str:
@@ -112,7 +113,7 @@ def fetch_ashby(token, company):
         loc = j.get("location", "") or ""
         jobs.append(Job("ashby", token, company, str(j["id"]), j.get("title", ""), loc,
                         j.get("department", "") or "", comp, _date(j.get("publishedAt")),
-                        j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower()))
+                        j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower(), j.get("employmentType")))
     return jobs
 
 
@@ -131,7 +132,7 @@ def fetch_lever(token, company):
         jobs.append(Job("lever", token, company, str(j["id"]), j.get("text", ""), loc,
                         cat.get("team", "") or "", find_salary(desc), _date(j.get("createdAt")),
                         j.get("hostedUrl", ""), desc,
-                        j.get("workplaceType") == "remote" or "remote" in loc.lower()))
+                        j.get("workplaceType") == "remote" or "remote" in loc.lower(), cat.get("commitment")))
     return jobs
 
 
@@ -159,7 +160,7 @@ def fetch_smartrecruiters(token, company):
             location = ", ".join(str(loc[k]) for k in ("city","region","country") if loc.get(k))
             jobs.append(Job("smartrecruiters", token, company, str(j["id"]), j.get("name",""), location, "",
                             find_salary(desc), _date(j.get("releasedDate")),
-                            f"https://jobs.smartrecruiters.com/{token}/{j['id']}", desc, bool(loc.get("remote"))))
+                            f"https://jobs.smartrecruiters.com/{token}/{j['id']}", desc, bool(loc.get("remote")), detail.get("typeOfEmployment") or j.get("typeOfEmployment")))
         offset += len(entries)
         if offset >= total:
             break

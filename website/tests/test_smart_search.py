@@ -42,6 +42,16 @@ class AdvancedSearchTests(unittest.TestCase):
         self.assertEqual(self.ids(employment="full-time",salary_only=True),["a"])
         self.assertEqual(self.ids(employment="unknown"),["c","d","e","f"])
 
+    def test_collected_employment_counts_and_combined_filter(self):
+        self.rows[0]["employment_type"]="full-time"
+        self.rows[0]["salary"]="$150k/year"
+        self.rows[1]["employment_type"]="part-time"
+        self.index=server.JobPageIndex({"rows":self.rows})
+        result=self.page(employment="full-time",salary_min=100000,salary_period="annual")
+        self.assertEqual([r["job_key"] for r in result["rows"]],["a"])
+        self.assertEqual(result["facets"]["employment_counts"],
+                         {"full-time":1,"part-time":1,"contract":0,"internship":0,"unknown":4})
+
     def test_salary_range_filter_before_pagination_and_period_counts(self):
         for row, salary in zip(self.rows, ("$120k-$150k/year", "$150k-$180k/year",
                                           "$65/hour", "$150k", "CAD $150k/year", "")):

@@ -7,7 +7,7 @@ def canonical_rows(tabs):
     names=list(dict.fromkeys(r[0].strip() for r in companies if r and r[0].strip() and (len(r)<5 or r[4].strip().upper()!="FALSE")))
     if not names:return None
     # The full generation count is validated above; companies without worksheets are skipped as in Sheets.
-    names=[n for n in names if n in tabs and tabs[n][0]==sheet.COMPANY_JOB_HEADERS]
+    names=[n for n in names if n in tabs and sheet.company_headers(tabs[n][0])]
     return [(n,i,dict(zip(tabs[n][0],row))) for n in names for i,row in enumerate(tabs[n][1],2) if any(row)]
 
 def browse_rows(rows,today,saved=False):

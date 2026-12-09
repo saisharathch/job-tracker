@@ -92,6 +92,9 @@ def assess_page(row,html,now):
     if posted: patch["posted_date"]=preserve(row.get("posted_date"),posted,now.date())
     salary=custom._salary(p,raw)
     if salary: patch["salary"]=salary
+    from .compensation import employment_type
+    kind=employment_type(p.get("employmentType"),raw,title)
+    if kind: patch["employment_type"]=kind
     return "Description verified; availability unconfirmed",patch,raw[:12000]
 def choose(rows,state,now):
     due=[]
@@ -121,7 +124,7 @@ def run():
         name=c["company"]
         if not c["enabled"] or name not in tabs: continue
         vals=tabs[name].get_all_values()
-        if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS: continue
+        if not vals or not sheet.company_headers(vals[0]): continue
         rows.extend((name,n,dict(zip(vals[0],v))) for n,v in enumerate(vals[1:],2) if len(v)>1 and v[1])
     selected=choose(rows,state,now); counts={}; updates={}
     for name,n,row in selected:
@@ -136,7 +139,7 @@ def run():
         if patch: updates.setdefault(name,[]).append((n,{**row,**patch}))
         counts[outcome]=counts.get(outcome,0)+1
     for name,items in updates.items():
-        tab=tabs[name]
+        tab=sheet.company_tab(sh,name,tabs)
         sheet.apply_changes(tab,items,[],sheet.COMPANY_JOB_HEADERS)
         actual={r[1]:dict(zip(sheet.COMPANY_JOB_HEADERS,r)) for r in tab.get_all_values()[1:] if len(r)>1}
         for _,r in items:

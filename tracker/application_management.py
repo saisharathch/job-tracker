@@ -98,7 +98,7 @@ def sync(sh):
         ws=tabs.get(c["company"])
         if ws is None: continue
         vals=ws.get_all_values()
-        if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS: continue
+        if not vals or not sheet.company_headers(vals[0]): continue
         company_tabs.append((ws,vals))
         sources.extend(dict(zip(vals[0],r)) for r in vals[1:] if r)
     rows=merge(existing,sources,today)

@@ -21,8 +21,9 @@ def counts(values,today):
     return (len(eligible),sum(r.get("first_seen","")[:10]==today.isoformat() for r in eligible),
             sum(r.get("status")=="Pending verification" for r in eligible))
 
-def apply_filter(sh,ws):
-    headers=sheet.COMPANY_JOB_HEADERS
+def apply_filter(sh,ws,headers=None):
+    headers=ws.row_values(1) if headers is None else headers
+    if not sheet.company_headers(headers): raise ValueError('Company header mismatch')
     formula='=IFERROR(AND($A2<>"",IF(ISNUMBER($A2),$A2,DATEVALUE($A2))<=TODAY(),IF(ISNUMBER($A2),$A2,DATEVALUE($A2))>TODAY()-30),FALSE)'
     specs=[
         {"columnIndex":0,"filterCriteria":{"condition":{"type":"CUSTOM_FORMULA","values":[{"userEnteredValue":formula}]}}},
@@ -48,9 +49,9 @@ def run():
         ws=tabs.get(name)
         if ws is None: continue
         vals=ws.get_all_values()
-        if not vals or vals[0]!=sheet.COMPANY_JOB_HEADERS: raise ValueError(name+" header mismatch")
+        if not vals or not sheet.company_headers(vals[0]): raise ValueError(name+" header mismatch")
         count,new,pending=counts(vals,today)
-        apply_filter(sh,ws)
+        apply_filter(sh,ws,vals[0])
         total+=count
         for raw in vals[1:]:
             row=dict(zip(vals[0],raw))

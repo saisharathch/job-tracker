@@ -99,7 +99,21 @@ def _get_or_create(sh, title, headers, seed=None):
 
 OLD_COMPANY_HEADERS = ["posted_date"] + [h for h in HEADERS if h != "posted_date"]
 EXTRA_HEADERS = ["experience_required", "resume_skill_match_pct", "missing_resume_skills"]
-COMPANY_JOB_HEADERS = OLD_COMPANY_HEADERS[:20] + EXTRA_HEADERS + OLD_COMPANY_HEADERS[20:]
+PRE_EMPLOYMENT_HEADERS = OLD_COMPANY_HEADERS[:20] + EXTRA_HEADERS + OLD_COMPANY_HEADERS[20:]
+COMPANY_JOB_HEADERS = PRE_EMPLOYMENT_HEADERS + ['employment_type']
+SCRAPER_EXTRA_HEADERS = EXTRA_HEADERS + ['employment_type']
+
+def company_headers(headers):
+    return headers in (PRE_EMPLOYMENT_HEADERS, COMPANY_JOB_HEADERS)
+
+def append_report_headers(ws, old, new, current=None):
+    # Only recognized prefix migrations; never move or overwrite existing cells.
+    from gspread.utils import rowcol_to_a1
+    if (ws.row_values(1) if current is None else current) == old:
+        if ws.col_count < len(new):
+            ws.resize(cols=len(new))
+        ws.update([new[len(old):]], rowcol_to_a1(1,len(old)+1), value_input_option='RAW')
+
 
 
 def ensure_tabs(sh):
@@ -135,6 +149,9 @@ def company_tab(sh, name, known_tabs=None):
     header = ws.row_values(1)
     if header == OLD_COMPANY_HEADERS:
         ws.insert_cols([EXTRA_HEADERS], col=21, value_input_option="RAW")
+        header = ws.row_values(1)
+    if header == PRE_EMPLOYMENT_HEADERS:
+        append_report_headers(ws, PRE_EMPLOYMENT_HEADERS, COMPANY_JOB_HEADERS, header)
         header = ws.row_values(1)
     if header != COMPANY_JOB_HEADERS:
         raise ValueError(f"Header mismatch in {name}; no rows overwritten")
@@ -187,7 +204,7 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         updates = [(n,row) for n,row in updates if row.get('job_key') not in excluded_keys] + excluded
         changed_cells += apply_changes(ws, updates, appends, COMPANY_JOB_HEADERS, existing=existing)
         if (existing or appends) and needs_posting_sort(existing, updates, appends):
-            ws.sort((1, "des"), range=f"A2:Y{max(2, len(existing) + len(appends) + 1)}")
+            ws.sort((1, "des"), range=f"A2:Z{max(2, len(existing) + len(appends) + 1)}")
         rows = {row["job_key"]: row for _, row in existing if row.get("job_key")}
         for _, row in updates:
             rows[row["job_key"]] = {**rows.get(row["job_key"], {}), **row}
@@ -267,7 +284,7 @@ def plan_cell_updates(updates, existing, headers):
             raise ValueError("Missing original row for incremental update")
         runs = []
         for i, field in enumerate(headers, 1):
-            if field not in SCRAPER_COLS and field not in EXTRA_HEADERS:
+            if field not in SCRAPER_COLS and field not in SCRAPER_EXTRA_HEADERS:
                 continue
             value = row.get(field, "")
             if _cell_text(value) == _cell_text(old.get(field, "")):
@@ -315,11 +332,19 @@ def needs_posting_sort(existing, updates, appends):
 
 def apply_changes(ws, updates, appends, headers=HEADERS, *, existing=None):
     if existing is None:
-        scraper_cols = [h for h in headers if h in SCRAPER_COLS or h in EXTRA_HEADERS]
         from gspread.utils import rowcol_to_a1
-        last = rowcol_to_a1(1, len(scraper_cols))[:-1]
-        data = [{"range": f"A{n}:{last}{n}", "values": [dict_to_list(row, scraper_cols)]}
-                for n, row in updates]
+        # Scraper-owned columns can be separated by manual columns. Write only
+        # actual contiguous ranges; never overwrite manual status or notes.
+        spans = []
+        for i, h in enumerate(headers, 1):
+            if h in SCRAPER_COLS or h in SCRAPER_EXTRA_HEADERS:
+                if spans and spans[-1][-1] == i-1:
+                    spans[-1].append(i)
+                else:
+                    spans.append([i])
+        data = [{"range": f"{rowcol_to_a1(n, span[0])}:{rowcol_to_a1(n, span[-1])}",
+                 "values": [dict_to_list(row, [headers[i-1] for i in span])]}
+                for n, row in updates for span in spans]
     else:
         data = plan_cell_updates(updates, existing, headers)
     for i in range(0, len(data), 500):

@@ -314,3 +314,11 @@ See [career workspace usage and verification](website/CAREER_WORKSPACE.md) for s
 ## Phase 35 — salary-range search
 
 Browse jobs → Advanced filters supports minimum and maximum advertised USD/$ pay, separated into explicit annual, explicit hourly, and unspecified periods. Filtering uses range overlap before server pagination, counts parseable evidence, retains raw pay text, and works with saved searches. No exchange-rate or hourly-to-yearly conversion, inferred missing salaries, new service, or schema migration. Verify amounts and employment terms on the employer listing.
+
+
+## Employer salary and employment evidence (Phases 36–38)
+
+- Browse Jobs and Saved Jobs use explicit ATS employment metadata (Ashby, Lever, Workday, SmartRecruiters and official JobPosting JSON-LD), then labeled description/title evidence where metadata is absent. Unknown or conflicting values are not guessed.
+- Salary extraction preserves stated annual/hourly periods and cents. It avoids bonus/equity, mixed currency, one-sided and conflicting text ranges. Structured one-sided pay and foreign currency are displayed when stated but are not included in USD numeric range filters.
+- Employment type and pay are visible on job cards/details and Top Matches; Browse Jobs shows employment-type coverage counts. Existing company sheets gain one appended scraper column without shifting application status or notes; old headers remain readable during rollout. No database DDL or paid service is needed.
+- Coverage grows as the existing collection and verification jobs successfully revisit listings. Unknown compensation and employment types may remain unknown when employers do not disclose them.

@@ -65,10 +65,6 @@ TITLE_EXCLUDE = re.compile(
     r"\b(?:recruiter|recruiting|sales|marketing|account (?:executive|manager)|customer success|"
     r"hr|finance|legal|designer|data analyst|content|support specialist)\b", re.I)
 
-SALARY_RE = re.compile(
-    r"[$€£]\s?\d{2,3}(?:,\d{3}|k|K)\s*(?:-|–|—|to)\s*[$€£]?\s?\d{2,3}(?:,\d{3}|k|K)")
-
-
 def match_jd(text: str) -> dict:
     """Score a job description against the tech dictionary."""
     text = text or ""
@@ -139,5 +135,5 @@ def classify(title: str, jd_text: str) -> dict | None:
 
 
 def find_salary(text: str) -> str:
-    m = SALARY_RE.search(text or "")
-    return m.group(0) if m else ""
+    from .compensation import find_salary as extract
+    return extract(text)
