@@ -39,3 +39,14 @@ test('only exact read routes and query shapes are supported',async()=>{
  const r=await handle(req('/api/views/matches?refresh=true'),env,async()=>({status:200,data:{columns:['title'],rows:[]}}));
  assert.equal(r.status,200);
 });
+
+test('Phase 20 reports use explicit route and preserve auth denials; old DB errors fallback',async()=>{
+ for(const route of ['insights','analytics','audit','unknown']){
+  const response=await handle(req('/api/views/'+route+'?refresh=true'),env,async(hash,actual)=>{
+   assert.equal(actual,route);return {status:200,data:{columns:['name'],rows:[]}};
+  });
+  assert.equal(response.status,200);
+  assert.equal((await handle(req('/api/views/'+route),env,async()=>({status:403}))).status,403);
+  assert.equal((await handle(req('/api/views/'+route),env,async()=>{throw Error('missing function')})).status,503);
+ }
+});

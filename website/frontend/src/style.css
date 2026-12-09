@@ -245,3 +245,16 @@
 .workspace .activitytrack>div{background:var(--accent);width:100%;border-radius:4px}
 @media(max-width:760px){.workspace .productivitycontrols button,.workspace .productivitycontrols input:not([type=checkbox]),.workspace .productivitycontrols select{min-height:44px}.workspace .productivitycontrols input:not([type=checkbox]),.workspace .productivitycontrols select{font-size:16px}}
 @media(max-width:480px){.workspace .productivitycontrols label:not(.exportnotes){flex-basis:100%}.workspace .productivitycontrols button{flex:1 1 auto}.workspace .activitydays{gap:3px}.workspace .activitydays small{font-size:10px}}
+/* A placeholder remains visible while a logo is loading or unavailable. */
+.workspace .companymark{position:relative;overflow:hidden;align-self:flex-start}
+.workspace .companymark .brandimage{position:absolute;inset:0;margin:auto;object-fit:contain;background:#fff;border-radius:5px;opacity:0}
+.workspace .companymark .brandimage.loaded{opacity:1}
+.workspace .plannerjob{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.workspace .plannerjob>div{min-width:0;overflow-wrap:anywhere}
+
+.workspace .datastatus{border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:9px 12px;display:grid;gap:4px;margin:0 0 12px;min-width:0}
+.workspace .datastatusline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.workspace .syncbadge{border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:12px;font-weight:600;white-space:normal}
+.workspace .syncbadge[data-state=current]{color:#087346;background:#dcfce7;border-color:#bbf7d0}
+.workspace .syncbadge[data-state=aging],.workspace .syncbadge[data-state=stale],.workspace .syncbadge[data-state=invalidated]{color:#92400e;background:#fef3c7;border-color:#fde68a}
+.workspace .datastatus small{overflow-wrap:anywhere}

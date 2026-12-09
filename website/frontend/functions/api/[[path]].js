@@ -1,5 +1,6 @@
 const BACKEND = "https://private-job-tracker.onrender.com";
-const EDGE_PATHS = new Set(["/api/session","/api/config","/api/views/matches","/api/sync-status"]);
+const EDGE_PATHS = new Set(["/api/session","/api/config","/api/views/matches","/api/sync-status",
+  "/api/views/insights","/api/views/analytics","/api/views/audit","/api/views/unknown"]);
 export async function onRequest({request,env={}}) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return new Response("Not found", {status:404});

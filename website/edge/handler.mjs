@@ -1,6 +1,8 @@
 // Private Worker; invoked only through the Pages service binding.
+export const REPORT_ROUTES = new Set(["insights","analytics","audit","unknown"]);
 const ROUTES = new Map([
-  ['/api/session','session'], ['/api/views/matches','matches'], ['/api/sync-status','sync-status']
+  ['/api/session','session'], ['/api/views/matches','matches'], ['/api/sync-status','sync-status'],
+  ...Array.from(REPORT_ROUTES,route=>['/api/views/'+route,route])
 ]);
 const json = (body,status=200) => Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store','X-Tracker-Backend':'edge'
@@ -27,7 +29,8 @@ export async function handle(request,env,read){
   if(!clientId||!allowed.length)return unavailable();
   if(url.pathname==='/api/config'&&!url.search)return json({google_client_id:clientId});
   const route=ROUTES.get(url.pathname);
-  if(!route||(url.search&&!(route==='matches'&&url.search==='?refresh=true')))return unavailable();
+  const report=route==='matches'||REPORT_ROUTES.has(route);
+  if(!route||(url.search&&!(report&&url.search==='?refresh=true')))return unavailable();
   const token=sessionToken(request);
   if(!token)return json({detail:'Sign in required'},401);
   try{
@@ -36,7 +39,7 @@ export async function handle(request,env,read){
     if(result?.status===403)return json({detail:'Account not authorized'},403);
     if(result?.status!==200||!result.data||typeof result.data!=='object')return unavailable();
     if(route==='session'&&typeof result.data.email!=='string')return unavailable();
-    if(route==='matches'&&(!Array.isArray(result.data.columns)||!Array.isArray(result.data.rows)))return unavailable();
+    if(report&&(!Array.isArray(result.data.columns)||!Array.isArray(result.data.rows)))return unavailable();
     return json(result.data);
   }catch{
     // No database error, cookie, email, SQL or other private details are logged.

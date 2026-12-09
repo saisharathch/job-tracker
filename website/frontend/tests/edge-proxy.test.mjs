@@ -28,3 +28,15 @@ test('unavailable or non-JSON edge falls back once; deny does not fall back',asy
  }
  assert.equal(render,2);
 });
+
+test('new report paths use edge but an old Worker safely falls back',async t=>{
+ let render=0;
+ t.mock.method(globalThis,'fetch',async()=>{render++;return Response.json({columns:[],rows:[]})});
+ for(const route of ['insights','analytics','audit','unknown']){
+  const good={EDGE_READS_ENABLED:'true',EDGE_READS:{fetch:async()=>Response.json({columns:[],rows:[]})}};
+  const old={EDGE_READS_ENABLED:'true',EDGE_READS:{fetch:async()=>Response.json({detail:'unsupported'},{status:503})}};
+  assert.equal((await onRequest({request:req('/api/views/'+route),env:good})).headers.get('x-tracker-backend'),'edge');
+  assert.equal((await onRequest({request:req('/api/views/'+route),env:old})).headers.get('x-tracker-backend'),'render');
+ }
+ assert.equal(render,4);
+});
