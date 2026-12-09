@@ -9,7 +9,7 @@ plans on Free; don't enable paid Workers or a new database.
 - Existing signed-in session lookup, public Google client config, default Top
   Matches (including manual reload), and sync status run on a private Cloudflare
   Worker connected to the existing Supabase database through Hyperdrive.
-- Login, logout, edits, saved jobs, applications, browse, and other views remain
+- Login, logout, edits, saved jobs, applications, browse, and other mutable or unsupported views remain
   on Render. Incomplete/stale/oversized/missing matches fall back to Render;
   UTC day rollover also falls back until the next successful import.
 - Supabase shadow sync builds a bounded (256 KiB) singleton from the same
@@ -80,3 +80,22 @@ Hyperdrive's Free plan currently permits 100,000 database queries/day; Workers
 also has its own compute/request limits. No paid plan is necessary for the
 pilot. Monitor existing Cloudflare/Supabase quotas; free limits and availability
 are not latency guarantees. See https://developers.cloudflare.com/hyperdrive/platform/pricing/.
+ 
+## Phase 20 — read-only report expansion
+
+Run `database/edge_reports.sql` after `edge_reads.sql`, then redeploy the
+private Worker and Pages. No new table, secret, schedule, or paid plan is
+needed. The four additional routes (Job Insights, Application Analytics,
+Discovery Audit, Unknown Dates) read the existing complete recent generation,
+bounded to 2,000 rows and 256 KiB of input/output. Missing, malformed, stale or
+oversized reports fall back to Render. An older Worker or database also falls
+back without dismissing the current session. Application Tracker, Saved,
+Browse, Follow-ups, Daily Digest, and all writes remain on Render.
+
+The website now shows the latest snapshot state and the backend of the last
+data response; the status poll reuses the existing request. The logo catalog
+covers the repository-defined employer entries and tries a second public favicon
+provider before displaying initials. It never derives images from job URLs or
+sends private listing details to an image provider. Logos on employers added
+only in the spreadsheet may still show initials until their public domain is
+added to the catalog; an unavailable public favicon also falls back to initials.
