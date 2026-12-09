@@ -28,15 +28,12 @@ export default function CompanyDirectory({rows,query,onBrowse}:{rows:Row[];query
     sort==='name'?a.company.localeCompare(b.company):priority(a)-priority(b)||a.company.localeCompare(b.company));
  },[rows,query,state,sort]);
  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),activePage=Math.min(page,pages-1);
- const metrics=[['Monitoring',rows.filter(r=>r.monitoring==='Monitoring').length],['Indexed targets',rows.filter(r=>r.monitoring==='Indexed target').length],
-  ['Awaiting verification',rows.filter(r=>r.monitoring==='Candidate').length],['Disabled',rows.filter(r=>r.monitoring==='Disabled').length]];
  return <section className="company-directory" aria-label="Company directory">
-  <div className="directory-metrics">{metrics.map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
   <div className="directory-toolbar"><div><Building2 size={20} aria-hidden="true"/><strong>{filtered.length} companies</strong></div>
    <label><span>Monitoring status</span><select value={state} onChange={e=>{setState(e.target.value);setPage(0)}}><option value="">All companies</option>{states.map(s=><option key={s}>{s}</option>)}</select></label>
    <label><span>Sort by</span><select value={sort} onChange={e=>{setSort(e.target.value);setPage(0)}}><option value="monitoring">Monitoring first</option><option value="name">Company A–Z</option><option value="jobs">Most available jobs</option><option value="new">Most new jobs</option></select></label>
   </div>
-  <p className="directory-note">Counts reflect eligible, unapplied jobs from the latest completed directory refresh ({dateLabel(rows[0]?.reported_at)}). New jobs are first discovered in the preceding 24 hours, not necessarily posted then. Indexed searches rotate within the free API quota.</p>
+  <details className="directory-summary"><summary>About these counts</summary><p className="directory-note">Eligible, unapplied jobs as of {dateLabel(rows[0]?.reported_at)}. New jobs were discovered during the preceding 24 hours. Indexed searches rotate within the free API quota.</p></details>
   {!filtered.length?<div className="empty empty-state"><SearchX size={28}/><strong>No matching companies</strong><span>Try a different search or monitoring status.</span></div>:<div className="directory-grid">
    {filtered.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE).map(row=>{
     const next=nextWindow(row.schedule,now);
@@ -44,11 +41,11 @@ export default function CompanyDirectory({rows,query,onBrowse}:{rows:Row[];query
     const stale=Number.isFinite(attempt.getTime())&&now.getTime()-attempt.getTime()>((row.schedule==='indexed'?48:9)*60*60*1000);
     return <article className="directory-card" key={row.company}>
      <div className="directory-card-head"><CompanyMark company={row.company}/><div><h2><CompanyLink company={row.company} careersUrl={row.careers_url}/></h2><small>{row.source}</small></div></div>
-     <div className="directory-badges"><span className={'directory-badge '+(row.monitoring==='Monitoring'?'directory-active':'')}>{row.monitoring}</span><span className="directory-badge">{row.source_status}</span>{stale&&['Monitoring','Indexed target'].includes(row.monitoring)&&<span className="directory-badge">Older search evidence</span>}</div>
-     <div className="directory-job-counts"><div><small>Available</small><strong>{count(row.available_jobs)}</strong></div><div><small>New / 24h</small><strong>{count(row.new_24h)}</strong></div><div><small>Pending verification</small><strong>{count(row.pending_verification)}</strong></div></div>
-     <dl className="directory-dates"><div><dt>Last attempt</dt><dd>{dateLabel(row.last_attempt)}</dd></div><div><dt>Last successful search</dt><dd>{dateLabel(row.last_success)}</dd></div><div><dt><CalendarClock size={14} aria-hidden="true"/> Next {row.schedule==='indexed'?'indexed window':'scheduled run'}</dt><dd>{next?dateLabel(next):'Not scheduled'}</dd></div></dl>
+     <div className="directory-badges"><span className={'directory-badge '+(row.monitoring==='Monitoring'?'directory-active':'')}>{row.monitoring}</span></div>
+     <div className="directory-job-counts"><div><small>Available</small><strong>{count(row.available_jobs)}</strong></div><div><small>New / 24h</small><strong>{count(row.new_24h)}</strong></div></div>
+     <details className="directory-evidence"><summary>Search details</summary><div className="directory-badges"><span className="directory-badge">{row.source_status}</span>{stale&&['Monitoring','Indexed target'].includes(row.monitoring)&&<span className="directory-badge">Older search evidence</span>}<span className="directory-badge">{count(row.pending_verification)} pending verification</span></div><dl className="directory-dates"><div><dt>Last attempt</dt><dd>{dateLabel(row.last_attempt)}</dd></div><div><dt>Last successful search</dt><dd>{dateLabel(row.last_success)}</dd></div><div><dt><CalendarClock size={14} aria-hidden="true"/> Next {row.schedule==='indexed'?'indexed window':'scheduled run'}</dt><dd>{next?dateLabel(next):'Not scheduled'}</dd></div></dl>
      {row.schedule==='direct+indexed'&&<small>Indexed discovery also runs every 6 hours.</small>}
-     {row.monitoring==='Candidate'&&<small>Career-board identity and extraction must be verified before monitoring.</small>}
+     {row.monitoring==='Candidate'&&<small>Career-board identity and extraction must be verified before monitoring.</small>}</details>
      {row.monitoring==='Monitoring'&&Number(row.available_jobs)>0&&<button className="directory-browse" onClick={()=>onBrowse(row.company)}>Browse company jobs <ChevronRight size={16}/></button>}
     </article>;
    })}

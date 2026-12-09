@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from . import aggregators, config, custom, filters, matcher, sheet, chewy, enrich
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
+from .board_integrity import complete_board
 from . import posting_dates
 from .compensation import employment_type
 
@@ -197,19 +198,23 @@ def run(only="all"):
             for name, fetched in validated.items():
                 all_jobs += fetched
                 fetched_ok.add(name)
-                if name not in workday_validated:
+                if name not in workday_validated and complete_board(fetched):
                     complete.add(name)
             for fut, c in futures.items():
                 try:
                     fetched = fut.result()
                     all_jobs += fetched
                     fetched_ok.add(c["company"])
-                    if fetched and c['ats_type'] in ('greenhouse', 'ashby', 'lever') and all(j.description.strip() for j in fetched):
+                    if c['ats_type'] in ('greenhouse', 'ashby', 'lever') and complete_board(fetched):
                         complete.add(c['company'])
+                    if getattr(fetched, "issues", None):
+                        print(f"Partial ATS board: {c['company']}; integrity={fetched.issues}; closure deferred", flush=True)
                 except Exception as e:
                     errors.append(f"{c['company']}: {e}")
         for c in companies:                      # write discovered ATS info back (main thread)
-            if (c["ats_type"], c["board_token"]) != before[c["row"]] and c["ats_type"]:
+            if (c["company"] in fetched_ok and
+                    (c["ats_type"] not in ("greenhouse","ashby","lever") or c["company"] in complete)
+                    and (c["ats_type"], c["board_token"]) != before[c["row"]] and c["ats_type"]):
                 companies_ws.update([[c["ats_type"], c["board_token"]]], f"C{c['row']}:D{c['row']}",
                                     value_input_option="RAW")
 
@@ -268,3 +273,4 @@ if __name__ == "__main__":
     ap.add_argument("--only", choices=["all", "ats", "aggregators"], default="ats")
     args = ap.parse_args()
     preview(args.preview) if args.preview else run(args.only)
+

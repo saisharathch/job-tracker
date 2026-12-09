@@ -15,3 +15,15 @@ python -m unittest discover -s website/tests -p test_discovery_quality.py -v
 ```
 
 After merge and a successful scheduled collection, compare Discovery Audit repeated-ID counts and the Top Matches score/missing skills with company rows. Distinct requisition IDs should remain visible. Confirm recent eligible jobs and existing application statuses are unchanged except for legitimate eligibility updates. The rules are heuristic, not independent proof that a job is open or that sponsorship is available.
+
+
+## Phase 52 — ATS board integrity and partial-result recovery
+
+Greenhouse, Ashby and Lever responses now carry explicit completeness evidence while retaining the usual list of parsed jobs.
+
+- Wrong response envelopes or a response with no usable records fail safely. Missing IDs, duplicate IDs, malformed records, incomplete descriptions, invalid listing URLs and Greenhouse total mismatches prevent a batch from being treated as a complete board.
+- Valid peers from a partial response still update their confirmed job records. Duplicate valid observations remain available to the existing conservative matching policy, including explicit sponsorship/eligibility evidence. No absent requisition is inferred closed from a partial board.
+- The existing Discovery Audit distinguishes collected-but-partial coverage from a complete adapter run. Collection logs show only the company and aggregate integrity issue counts, not the malformed payload. Complete successful evidence is required for automatic onboarding and persisting a newly detected direct ATS source.
+- Empty boards remain conservatively unconfirmed in the collector. Workday, SmartRecruiters, indexed and custom collection behavior is unchanged. This is response integrity evidence, not independent proof that an employer's remote board is exhaustive.
+
+No new network requests, paid services, secrets, schedules, Sheets schemas or manual tracking changes. Run the offline integrity tests with `python -m unittest discover -s tests -p 'test_*integrity.py'`; existing Website validation also runs them.

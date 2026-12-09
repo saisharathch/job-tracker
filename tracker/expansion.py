@@ -7,6 +7,7 @@ No Tavily requests; never re-enable disabled companies.
 import re
 from datetime import datetime,timezone,timedelta
 from . import sheet
+from .board_integrity import complete_board
 
 CANDIDATES=[
     ("Instacart","instacart"),("Coupang","coupang"),("Shipt","shipt"),
@@ -72,7 +73,7 @@ def metadata(token):
     return response.json()
 
 def validate_jobs(jobs,token):
-    if not jobs:return False
+    if not complete_board(jobs):return False
     return all(j.ats=="greenhouse" and j.token==token and j.id and j.title and
                j.url.startswith("https://") and j.description.strip() for j in jobs)
 
@@ -111,3 +112,4 @@ def run(sh,companies_ws,fetch,existing,now=None,probe=metadata):
         ws.append_rows(records,value_input_option="RAW")
     print(f"Company expansion: attempted={len(selected)}, enabled={len(ready)}, cap={MAX_COMPANIES}",flush=True)
     return jobs
+

@@ -26,6 +26,7 @@ test('desktop navigation, details, compensation filters and authoritative refres
  await expect(page.getByRole('button',{name:'Software Engineer',exact:true})).toBeVisible();
  await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Browse jobs'}).click();
  await expect(page.getByRole('heading',{name:'Browse jobs'})).toBeVisible();
+ await page.getByRole('button',{name:'Filters',exact:true}).click();
  await page.getByText('Advanced filters',{exact:true}).click();
  const employment=page.getByLabel('Employment evidence');
  const request=page.waitForRequest(r=>new URL(r.url()).searchParams.get('employment')==='full-time');
@@ -73,4 +74,23 @@ test('company directory supports employer search, status filters and filtered br
  const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/jobs'&&new URL(r.url()).searchParams.get('company')==='Example');
  await page.getByRole('button',{name:'Browse company jobs'}).click(); await request;
  await expect(page.getByRole('heading',{name:'Browse jobs'})).toBeVisible();
+});
+
+test('job workspace is compact by default and optional controls remain accessible',async({page})=>{
+ await mock(page); await page.goto('/');
+ await expect(page.getByRole('heading',{name:'Top matches'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Software Engineer',exact:true})).toBeVisible();
+ await expect(page.locator('.metrics')).toHaveCount(0);
+ const filters=page.getByRole('button',{name:'Filters',exact:true});
+ await expect(filters).toHaveAttribute('aria-expanded','false');
+ await expect(page.getByLabel('Company',{exact:true})).not.toBeVisible();
+ await expect(page.getByText(/New-match alerts/)).not.toBeVisible();
+ await filters.click();
+ await expect(page.getByLabel('Company',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Done',exact:true}).click();
+ await expect(page.getByLabel('Company',{exact:true})).not.toBeVisible();
+ await page.getByRole('button',{name:'More tools'}).click();
+ await expect(page.getByText(/New-match alerts/)).toBeVisible();
+ await page.getByRole('button',{name:'More tools'}).click();
+ await expect(page.getByText(/New-match alerts/)).not.toBeVisible();
 });
