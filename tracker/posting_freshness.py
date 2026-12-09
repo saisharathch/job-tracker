@@ -42,7 +42,7 @@ def run():
     required=["Company","Open jobs","New this run / indexed today","Pending verification","Discovery status"]
     if not all(h in headers for h in required): raise ValueError("Home header mismatch")
     from gspread.utils import rowcol_to_a1
-    updates=[]; total=0; all_recent=[]; review_candidates=[]
+    updates=[]; total=0; all_recent=[]; review_candidates=[]; read_names=set()
     for n,values in enumerate(home_values[1:],2):
         if not values: continue
         name=values[0]
@@ -50,6 +50,7 @@ def run():
         if ws is None: continue
         vals=ws.get_all_values()
         if not vals or not sheet.company_headers(vals[0]): raise ValueError(name+" header mismatch")
+        read_names.add(name)
         count,new,pending=counts(vals,today)
         apply_filter(sh,ws,vals[0])
         total+=count
@@ -76,7 +77,10 @@ def run():
     from .discovery_audit import review_rows, REVIEW_HEADERS
     review=review_rows(review_candidates,today)
     sheet.refresh_view(sh,"Unknown Posting Date",REVIEW_HEADERS,review)
+    from .company_directory import publish as publish_directory
+    publish_directory(sh,tabs,review_candidates,read_names)
     print(f"Unknown Posting Date: {len(review)} review candidates",flush=True)
     print(f"Posting freshness: maximum age={MAX_AGE_DAYS-1} days, available={total}, companies={len(updates)//3} (approx)",flush=True)
 
 if __name__=="__main__": run()
+

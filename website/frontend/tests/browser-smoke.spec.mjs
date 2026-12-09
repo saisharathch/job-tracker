@@ -13,6 +13,9 @@ async function mock(page) {
   const url=new URL(route.request().url());
   if(url.pathname==='/api/session')return route.fulfill({json:{email:'fixture@example.invalid'}});
   if(url.pathname==='/api/sync-status')return route.fulfill({json:{mirror_status:'current',last_snapshot_at:new Date().toISOString()}});
+  if(url.pathname==='/api/views/companies')return route.fulfill({json:{...data,rows:[
+   {company:'Example',careers_url:'https://example.com/careers',monitoring:'Monitoring',source:'greenhouse',source_status:'Search completed',available_jobs:'1',new_24h:'1',pending_verification:'0',last_success:new Date().toISOString(),last_attempt:new Date().toISOString(),schedule:'direct',reported_at:new Date().toISOString()},
+   {company:'Candidate Co',monitoring:'Candidate',source:'Greenhouse candidate',source_status:'Awaiting board verification'}]}});
   if(url.pathname==='/api/jobs')return route.fulfill({json:{...data,total:1,record_count:1,facets:{companies:['Example'],locations:['Austin, TX'],statuses:['Active'],employment_counts:{'full-time':1},salary_periods:{annual:1}}}});
   return route.fulfill({json:data});
  });
@@ -53,4 +56,21 @@ test('unauthenticated session shows sign in rather than private records',async({
  await page.goto('/');
  await expect(page.getByRole('heading',{name:'Your next opportunity starts here.'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Software Engineer',exact:true})).toHaveCount(0);
+});
+
+
+test('company directory supports employer search, status filters and filtered browse',async({page})=>{
+ await mock(page); await page.goto('/');
+ await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Company directory'}).click();
+ await expect(page.getByRole('heading',{name:'Company directory'})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Example'})).toHaveAttribute('href','https://example.com/careers');
+ await page.getByLabel('Monitoring status').selectOption('Candidate');
+ await expect(page.getByText('Candidate Co',{exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Example'})).toHaveCount(0);
+ await page.getByLabel('Monitoring status').selectOption('');
+ await page.getByLabel('Search current view').fill('Example');
+ await expect(page.getByText('Candidate Co',{exact:true})).toHaveCount(0);
+ const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/jobs'&&new URL(r.url()).searchParams.get('company')==='Example');
+ await page.getByRole('button',{name:'Browse company jobs'}).click(); await request;
+ await expect(page.getByRole('heading',{name:'Browse jobs'})).toBeVisible();
 });

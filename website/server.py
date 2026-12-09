@@ -25,7 +25,7 @@ from tracker import sheet, posting_freshness, eligibility
 from tracker.skills import canonical, tokens
 from website.sync_health import RecentTraffic, mirror_status
 from website.salary import parse_salary, salary_overlaps
-from tracker import snapshot_reads
+from tracker import snapshot_reads, company_directory
 
 _traffic = RecentTraffic()
 
@@ -90,7 +90,7 @@ async def api_timing(request:Request,call_next):
 
 bearer = HTTPBearer(auto_error=False)
 VIEWS = {"insights":"Job Insights", "analytics":"Application Analytics", "matches":"Top Matches", "digest":"Daily Job Digest", "applications":"Application Tracker",
-         "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date"}
+         "followups":"Application Follow-ups", "audit":"Discovery Audit", "unknown":"Unknown Posting Date", "companies":company_directory.NAME}
 _cache = {}
 _lock = Lock()
 CACHE_SECONDS=60
@@ -365,7 +365,7 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
         response.headers["X-Tracker-Cache"]="bypass" if refresh or view=="applications" else "miss"
         try:
             import gspread
-            values=snapshot_values(VIEWS[view]) if not refresh and view in ("audit","insights","analytics","unknown","matches") else None
+            values=snapshot_values(VIEWS[view]) if not refresh and view in ("audit","insights","analytics","unknown","matches","companies") else None
             source="postgresql" if values is not None else "sheets"
             if view=="matches" and values is not None:
                 canonical=mirror_company_rows()
@@ -384,6 +384,8 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
             raise HTTPException(503,"Tracker data temporarily unavailable")
         headers=values[0] if values else []
         rows=[dict(zip(headers,r)) for r in values[1:] if any(r)]
+        if view=="companies" and headers!=company_directory.HEADERS:
+            raise HTTPException(503,"Company directory is not ready yet")
         if view=="applications":
             if headers!=am.HEADERS:raise HTTPException(503,"Application register schema mismatch")
             for row in rows:
@@ -749,4 +751,5 @@ class FrontendFiles(StaticFiles):
 
 if dist.is_dir():
     app.mount("/",FrontendFiles(directory=dist,html=True),name="frontend")
+
 
