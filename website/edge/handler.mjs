@@ -21,6 +21,14 @@ async function hash(value){
   return Array.from(new Uint8Array(buffer),x=>x.toString(16).padStart(2,'0')).join('');
 }
 
+export function recentInsights(data,now=new Date()){
+  if(!data.columns.includes('posted_date'))return data;
+  const today=Date.parse(now.toISOString().slice(0,10)+'T00:00:00Z');
+  return {...data,rows:data.rows.filter(row=>{
+    const date=row.posted_date,stamp=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)?Date.parse(date+'T00:00:00Z'):NaN;
+    return Number.isFinite(stamp)&&date.slice(0,4)!=='0000'&&new Date(stamp).toISOString().slice(0,10)===date&&stamp<=today&&today-stamp<30*86400000&&!['closed','excluded'].includes(String(row.verification_status||row.status||'').trim().toLowerCase());
+  })};
+}
 export async function handle(request,env,read){
   const url=new URL(request.url);
   if(request.method!=='GET'||request.headers.has('authorization'))return unavailable();
@@ -40,9 +48,10 @@ export async function handle(request,env,read){
     if(result?.status!==200||!result.data||typeof result.data!=='object')return unavailable();
     if(route==='session'&&typeof result.data.email!=='string')return unavailable();
     if(report&&(!Array.isArray(result.data.columns)||!Array.isArray(result.data.rows)))return unavailable();
-    return json(result.data);
+    return json(route==='insights'?recentInsights(result.data):result.data);
   }catch{
     // No database error, cookie, email, SQL or other private details are logged.
     return unavailable();
   }
 }
+

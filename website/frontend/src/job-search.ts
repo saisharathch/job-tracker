@@ -6,6 +6,8 @@ export type AdvancedFilters = {
   remoteOnly: boolean;
   maxAgeDays: number;
   minMatch: number;
+  salaryOnly?: boolean;
+  employment?: string;
 };
 
 export const defaultAdvancedFilters: AdvancedFilters = {
@@ -20,6 +22,8 @@ export function browseJobsPath(page: number, query: string, company: string, loc
     sponsorship: filters.sponsorship, remote_only: String(filters.remoteOnly),
     max_age_days: String(filters.maxAgeDays), min_match: String(filters.minMatch),
   });
+  if(filters.salaryOnly)params.set('salary_only','true');
+  if(filters.employment)params.set('employment',filters.employment);
   return '/api/jobs?' + params.toString();
 }
 
@@ -32,3 +36,4 @@ export function validResumeMatch(value: unknown): number | undefined {
   const result = Number(value);
   return Number.isFinite(result) && result >= 0 && result <= 100 ? result : undefined;
 }
+

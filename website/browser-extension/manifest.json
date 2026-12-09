@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Job Tracker Link Saver",
+  "version": "1.0.0",
+  "description": "Save job links locally and export them to your private Job Tracker.",
+  "permissions": ["activeTab", "storage"],
+  "action": {"default_popup": "popup.html", "default_title": "Save a job link"}
+}

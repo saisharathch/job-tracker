@@ -102,7 +102,7 @@ def cached_result(key, refresh=False):
     if not entry or time.monotonic()-entry[0]>=CACHE_SECONDS:
         return None
     # Date-sensitive results must not survive the UTC posting-date boundary.
-    if key in ("jobs","matches","digest") and entry[1]["updated_at"][:10]!=datetime.now(timezone.utc).date().isoformat():
+    if key in ("jobs","matches","digest","insights") and entry[1]["updated_at"][:10]!=datetime.now(timezone.utc).date().isoformat():
         return None
     return entry
 
@@ -387,9 +387,9 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
             if headers!=am.HEADERS:raise HTTPException(503,"Application register schema mismatch")
             for row in rows:
                 row["tracking_status"]=next((v for v in TRACKED if v.casefold()==row.get("tracking_status","").strip().casefold()),row.get("tracking_status","").strip())
-        if view in ("matches","digest") and "posted_date" in headers:
+        if view in ("matches","digest","insights") and "posted_date" in headers:
             today=datetime.now(timezone.utc).date()
-            rows=[r for r in rows if posting_freshness.recent(r.get("posted_date"),today)]
+            rows=[r for r in rows if posting_freshness.recent(r.get("posted_date"),today) and (r.get("verification_status") or r.get("status") or "").strip().casefold() not in {"closed","excluded"}]
         result={"columns":headers,"rows":rows,"updated_at":datetime.now(timezone.utc).isoformat(),"source":source}
         if view!="applications":
             _cache[view]=(time.monotonic(),result)
@@ -532,6 +532,27 @@ def age_of(row,today):
         return None
 
 
+def salary_stated(row):
+    value=str(row.get("salary") or "").strip().casefold()
+    return bool(value and value not in {"unknown","not specified","not provided","n/a","none","-","undisclosed","not available","not disclosed","not listed","salary not provided"})
+
+
+def employment_evidence(row):
+    # Only explicit evidence: do not infer full-time from a typical job title.
+    value=str(row.get("employment_type") or "").strip().casefold()
+    # Existing schemas do not collect employment type separately. Only an
+    # explicit parenthetical/suffix marker or clear internship title qualifies.
+    if not value:
+        title=str(row.get("title") or "").casefold()
+        import re
+        match=re.search(r"(?:\(|\[|\s[-–—]\s)(full[ -]time|part[ -]time|contract|contractor|temporary|internship|intern)(?:[)\]]|$)",title)
+        value=match.group(1) if match else ("intern" if re.search(r"\b(?:intern|internship)$",title.strip()) else "")
+    import re
+    for label,pattern in (("internship",r"\b(?:internship|intern)\b"),("part-time",r"\bpart[ -]time\b"),("full-time",r"\bfull[ -]time\b"),("contract",r"\b(?:contractor|contract|temporary)\b")):
+        if re.search(pattern,value):return label
+    return "unknown"
+
+
 class JobPageIndex:
     """One immutable browse result, with bounded reuse of filter/sort work."""
     QUERY_LIMIT=8
@@ -554,11 +575,11 @@ class JobPageIndex:
         self.queries=OrderedDict()
         self.guard=Lock()
 
-    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0):
+    def page(self,limit,offset,q,company,location,status,sort,*,role="",skill="",sponsorship="",remote_only=False,max_age_days=0,min_match=0,salary_only=False,employment=""):
         # Match all words regardless of their order; quoted/regex search is not required.
         terms=tuple(sorted(set(q.casefold().split())))
         skill=canonical(skill)
-        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match)
+        key=(terms,company,location,status,sort,role,skill,sponsorship,remote_only,max_age_days,min_match,salary_only,employment)
         # Lock only this generation's CPU work; no network I/O under this lock.
         with self.guard:
             rows=self.queries.get(key)
@@ -575,6 +596,8 @@ class JobPageIndex:
                       (not remote_only or str(r.get("remote","")).strip().casefold()=="yes") and
                       (not max_age_days or (self.ages[n] is not None and 0<=self.ages[n]<max_age_days)) and
                       (not min_match or (self.resume[n] is not None and self.resume[n]>=min_match)) and
+                      (not salary_only or salary_stated(r)) and
+                      (not employment or employment_evidence(r)==employment) and
                       (not terms or all(term in self.search_text[n] for term in terms))]
                 if sort=="recent":rows.sort(key=lambda r:r.get("posted_date") or "",reverse=True)
                 elif sort=="score":rows.sort(key=job_score,reverse=True)
@@ -608,8 +631,9 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
          sort:str=Query("default",pattern="^(default|recent|score|company|recommended)$"),refresh:bool=False,
          role:Annotated[str,Query(max_length=100)]="",skill:Annotated[str,Query(max_length=100)]="",
          sponsorship:Annotated[str,Query(max_length=100)]="",remote_only:bool=False,
-         max_age_days:Annotated[int,Query(ge=0,le=30)]=0,min_match:Annotated[int,Query(ge=0,le=100)]=0):
-    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match)
+         max_age_days:Annotated[int,Query(ge=0,le=30)]=0,min_match:Annotated[int,Query(ge=0,le=100)]=0,
+         salary_only:bool=False,employment:Annotated[str,Query(pattern="^(|full-time|part-time|contract|internship|unknown)$")]=""):
+    filters=dict(role=role,skill=skill,sponsorship=sponsorship,remote_only=remote_only,max_age_days=max_age_days,min_match=min_match,salary_only=salary_only,employment=employment)
     if limit is None and (any(filters.values()) or sort=="recommended"):
         limit=20  # advanced requests are always bounded, even without an explicit limit
     response.headers["Cache-Control"]="private, no-store"
@@ -723,3 +747,4 @@ class FrontendFiles(StaticFiles):
 
 if dist.is_dir():
     app.mount("/",FrontendFiles(directory=dist,html=True),name="frontend")
+

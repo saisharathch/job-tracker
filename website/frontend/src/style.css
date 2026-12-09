@@ -517,3 +517,25 @@
 .workspace .compare-scroll tr:last-child>*{border-bottom:0}
 .workspace .compare-scroll tr>*:last-child{border-right:0}
 @media(max-width:760px){.workspace .compare-tray{align-items:flex-start}.workspace .compare-chips{flex-basis:100%}.workspace .compare-actions button,.workspace .compare-chips button{min-height:44px}.workspace .compare-scroll th:first-child{width:100px}.workspace .compare-scroll table{min-width:550px}.workspace .compare-scroll td,.workspace .compare-scroll th{padding:8px}}
+
+
+/* Career workspace: responsive tools without exposing infrastructure details. */
+.workspace .career-dashboard{display:grid;gap:14px;min-width:0;max-width:1200px}
+.workspace .career-panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:clamp(12px,2vw,20px);min-width:0}
+.workspace .career-panel h2{font-size:20px;margin:0 0 6px}
+.workspace .career-panel p,.workspace .career-panel small{color:var(--muted);line-height:1.5}
+.workspace .career-panel label{display:grid;gap:4px;min-width:0}
+.workspace .career-panel input,.workspace .career-panel textarea,.workspace .career-panel select{width:100%;box-sizing:border-box;min-width:0}
+.workspace .career-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+.workspace .career-stats>div{padding:12px;background:var(--surface-alt);border-radius:10px;display:grid;gap:7px}
+.workspace .career-stats strong{font-size:25px}
+.workspace .career-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;margin:12px 0}
+.workspace .career-item{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;border-top:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere}
+.workspace .career-item>div:first-child{display:grid;gap:3px;min-width:0;flex:1 1 160px}
+.workspace .career-item a{color:var(--accent)}
+.workspace .match-alerts{margin-bottom:12px}
+.workspace .prep-checklist label{display:flex;align-items:start;gap:8px;margin:7px 0;line-height:1.4}
+.workspace .prep-checklist input[type=checkbox]{width:18px;height:18px;flex:0 0 18px}
+.workspace .prep-checklist progress{width:100%;accent-color:var(--accent)}
+.workspace .prep-checklist p{overflow-wrap:anywhere}
+@media(max-width:760px){.workspace .career-panel button{min-height:44px}.workspace .career-panel input,.workspace .career-panel select,.workspace .career-panel textarea{font-size:16px}.workspace .career-form{grid-template-columns:minmax(0,1fr)}}
