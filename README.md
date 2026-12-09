@@ -365,3 +365,10 @@ The private React workspace now includes **Discover → Company directory** (mob
 The default workspace puts job cards and details first: one compact title row, search, Filters, view toggle and Reload. Large duplicate metrics, quick-filter banners, alert panels and export controls no longer occupy the default results view. Select **Filters** to access company, location, status, sort, existing advanced/salary/employment filters and saved searches; select **Done** to collapse them without clearing selections. The active-filter count remains visible. Use the three-dot **More tools** button for alerts and CSV export where applicable. The Company Directory also keeps its technical search evidence behind **Search details**.
 
 Greenhouse, Ashby and Lever now retain usable records from partial responses while declining absent-job closure or automatic onboarding from incomplete evidence. Existing schedules, free hosting, authentication and manual application data remain unchanged. See `tracker/DISCOVERY_QUALITY.md` for integrity rules and tests.
+
+
+## Phase 53 — Quieter, safer official-job verification
+
+The existing verification stage batches company-sheet reads in groups of six instead of reading each company individually. It skips ambiguous requisition keys, re-resolves selected jobs by identity against the current company sheet before writing, and defers changed records rather than applying old evidence. Only changed scraper-owned cells are written; no-op verification avoids job-sheet writes. An updated official URL is eligible for a fresh check without waiting for the previous URL's cooldown.
+
+The website layout, verification request caps, collection schedules, free hosting and required secrets are unchanged. See `tracker/DISCOVERY_QUALITY.md` for the safeguards and test command.

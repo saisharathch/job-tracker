@@ -1,5 +1,6 @@
 """Official structured job evidence; bounded, read-only, no paid search calls."""
 import re,time
+from collections import Counter
 from datetime import datetime,timezone,date,timedelta
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
@@ -98,11 +99,15 @@ def assess_page(row,html,now):
     return "Description verified; availability unconfirmed",patch,raw[:12000]
 def choose(rows,state,now):
     due=[]
+    keys=Counter(row.get("job_key") for _,_,row in rows)
+
     for name,n,row in rows:
+        key=row.get("job_key")
+        if not key or keys[key]!=1 or row.get("company")!=name: continue
         if row.get("status") not in ("Active","Pending verification") or not sheet.needs_application(row): continue
         if not approved(name,row.get("job_url","")): continue
         old=state.get(row["job_key"],[])
-        if old and len(old)>=7 and old[6]>now.isoformat(): continue
+        if old and len(old)>=7 and old[1:3]==[name,row["job_url"]] and old[6]>now.isoformat(): continue
         due.append((old[3] if old else "",name,n,row))
     due.sort(key=lambda x:(x[0],x[3].get("status")!="Pending verification",x[1],x[3]["job_key"]))
     selected=[]; counts={}
@@ -112,6 +117,57 @@ def choose(rows,state,now):
         selected.append((name,n,row)); counts[host]=counts.get(host,0)+1
         if len(selected)>=CAP: break
     return selected
+SOURCE_BATCH=6
+
+def company_rows(sh,tabs,names):
+    """Use bounded batch reads; a missing response must not shift row identities."""
+    names=list(dict.fromkeys(name for name in names if name in tabs))
+    from gspread.utils import rowcol_to_a1
+    rows=[]
+    for offset in range(0,len(names),SOURCE_BATCH):
+        chunk=names[offset:offset+SOURCE_BATCH]
+        ranges=["'"+name.replace("'","''")+"'!A:"+rowcol_to_a1(1,min(tabs[name].col_count,len(sheet.COMPANY_JOB_HEADERS)))[:-1] for name in chunk]
+        payload=sh.values_batch_get(ranges,params={"valueRenderOption":"FORMATTED_VALUE","majorDimension":"ROWS"})
+        entries=payload.get("valueRanges",[])
+        if len(entries)!=len(chunk):
+            raise ValueError("Incomplete verification source batch")
+        for name,entry in zip(chunk,entries):
+            returned=entry.get("range","").rsplit("!",1)[0]
+            if returned.startswith("'") and returned.endswith("'"):
+                returned=returned[1:-1].replace("''","'")
+            if returned!=name:
+                raise ValueError("Unexpected verification source range")
+            values=entry.get("values",[])
+            if not values or not sheet.company_headers(values[0]):
+                raise ValueError("Verification company header mismatch")
+            rows.extend((name,n,dict(zip(values[0],raw))) for n,raw in enumerate(values[1:],2) if any(raw))
+    return rows
+
+def reconcile(name,proposals,values):
+    """Re-resolve by key; never apply evidence to a changed or ambiguous record."""
+    if not values or not sheet.company_headers(values[0]):
+        raise ValueError("Verification write header mismatch")
+    existing=[(n,dict(zip(values[0],raw))) for n,raw in enumerate(values[1:],2) if any(raw)]
+    by_key={}
+    for n,row in existing:
+        by_key.setdefault(row.get("job_key"),[]).append((n,row))
+    updates=[]; skipped=set()
+    fields=set(sheet.SCRAPER_COLS)|set(sheet.SCRAPER_EXTRA_HEADERS)
+    for original,patch in proposals:
+        key=original["job_key"]
+        matches=by_key.get(key,[])
+        if len(matches)!=1:
+            skipped.add(key); continue
+        n,current=matches[0]
+        if (current.get("company")!=name or not sheet.needs_application(current)
+                or any(sheet._cell_text(current.get(f))!=sheet._cell_text(original.get(f)) for f in fields)):
+            skipped.add(key); continue
+        changed={f:v for f,v in patch.items() if f in fields and f in values[0]
+                 and sheet._cell_text(v)!=sheet._cell_text(current.get(f))}
+        if changed:
+            updates.append((n,{**current,**changed}))
+    return existing,updates,skipped
+
 def run():
     sh=sheet.connect(); now=datetime.now(timezone.utc)
     ws=sheet._get_or_create(sh,"Job verification",HEADERS)
@@ -119,15 +175,10 @@ def run():
     if not raw or raw[0]!=HEADERS: raise ValueError("Verification headers mismatch")
     state={r[0]:r for r in raw[1:] if len(r)>=7}
     tabs={w.title:w for w in sh.worksheets()}
-    rows=[]
-    for c in sheet.read_companies(tabs["Companies"]):
-        name=c["company"]
-        if not c["enabled"] or name not in tabs: continue
-        vals=tabs[name].get_all_values()
-        if not vals or not sheet.company_headers(vals[0]): continue
-        rows.extend((name,n,dict(zip(vals[0],v))) for n,v in enumerate(vals[1:],2) if len(v)>1 and v[1])
-    selected=choose(rows,state,now); counts={}; updates={}
-    for name,n,row in selected:
+    names=[c["company"] for c in sheet.read_companies(tabs["Companies"]) if c["enabled"]]
+    rows=company_rows(sh,tabs,names)
+    selected=choose(rows,state,now); counts={}; proposals={}; next_state={}
+    for name,_,row in selected:
         url=row["job_url"]; evidence=""; patch={}
         try:
             outcome,html=retrieve(url)
@@ -135,18 +186,32 @@ def run():
         except Exception as exc:
             outcome="Deferred "+type(exc).__name__
         delay=7 if outcome.startswith("Description verified") or outcome in ("Excluded","Expired stated date","Robots disallowed") else 2
-        state[row["job_key"]]=[row["job_key"],name,url,now.isoformat(),outcome,evidence,(now+timedelta(days=delay)).isoformat()]
-        if patch: updates.setdefault(name,[]).append((n,{**row,**patch}))
+        next_state[row["job_key"]]=[row["job_key"],name,url,now.isoformat(),outcome,evidence,(now+timedelta(days=delay)).isoformat()]
+        if patch: proposals.setdefault(name,[]).append((row,patch))
         counts[outcome]=counts.get(outcome,0)+1
-    for name,items in updates.items():
+    written=0; deferred=0
+    for name,items in proposals.items():
         tab=sheet.company_tab(sh,name,tabs)
-        sheet.apply_changes(tab,items,[],sheet.COMPANY_JOB_HEADERS)
-        actual={r[1]:dict(zip(sheet.COMPANY_JOB_HEADERS,r)) for r in tab.get_all_values()[1:] if len(r)>1}
-        for _,r in items:
-            if actual.get(r["job_key"],{}).get("status")!=r["status"]: raise RuntimeError(name+" verification readback failed")
+        existing,updates,skipped=reconcile(name,items,tab.get_all_values())
+        for key in skipped:
+            next_state.pop(key,None)
+        deferred+=len(skipped)
+        if not updates: continue
+        sheet.apply_changes(tab,updates,[],sheet.COMPANY_JOB_HEADERS,existing=existing)
+        actual={}
+        for raw_row in tab.get_all_values()[1:]:
+            if len(raw_row)>1 and raw_row[1]:
+                actual.setdefault(raw_row[1],[]).append(dict(zip(sheet.COMPANY_JOB_HEADERS,raw_row)))
+        for _,row in updates:
+            matches=actual.get(row["job_key"],[])
+            if len(matches)!=1 or any(matches[0].get(f)!=row.get(f) for f in ("company","job_url","status")):
+                raise RuntimeError(name+" verification readback failed")
+        written+=len(updates)
         sheet.filter_unapplied(sh,tab)
-    data=list(state.values())
-    if len(data)+1>ws.row_count: ws.resize(rows=len(data)+100)
-    ws.update([HEADERS]+data,"A1",value_input_option="RAW")
-    print(f"Job verification: selected={len(selected)}, HTTP={REQUESTS}, updated={sum(map(len,updates.values()))}, outcomes={counts}, readback=OK",flush=True)
+    if next_state:
+        state.update(next_state)
+        data=list(state.values())
+        if len(data)+1>ws.row_count: ws.resize(rows=len(data)+100)
+        ws.update([HEADERS]+data,"A1",value_input_option="RAW")
+    print(f"Job verification: selected={len(selected)}, HTTP={REQUESTS}, updated={written}, changed records deferred={deferred}, outcomes={counts}, readback=OK",flush=True)
 if __name__=="__main__": run()

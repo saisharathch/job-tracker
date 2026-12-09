@@ -27,3 +27,12 @@ Greenhouse, Ashby and Lever responses now carry explicit completeness evidence w
 - Empty boards remain conservatively unconfirmed in the collector. Workday, SmartRecruiters, indexed and custom collection behavior is unchanged. This is response integrity evidence, not independent proof that an employer's remote board is exhaustive.
 
 No new network requests, paid services, secrets, schedules, Sheets schemas or manual tracking changes. Run the offline integrity tests with `python -m unittest discover -s tests -p 'test_*integrity.py'`; existing Website validation also runs them.
+
+
+## Phase 53 — Verification queue and incremental publication
+
+- Read enabled company tabs in groups of six, validate response count, returned worksheet identity and headers before selecting any jobs. Missing/mismatched responses fail the verification stage rather than risking row misalignment.
+- Skip duplicate requisition keys and rows whose company does not match their tab. Cooldowns only apply to the same company and official URL.
+- Before a proposed write, reread the affected tab and resolve the unique current row by key. Defer removed, duplicate, changed or already-tracked records without saving a new cooldown. Preserve current manual fields and write only changed scraper-owned ranges. Confirm unique identity, URL and status on readback.
+- This reduces stale-row risk but Sheets does not offer an atomic compare-and-swap across the read and write; simultaneous edits/sorts during that narrow window cannot be fully ruled out. Existing workflow concurrency, readback and manual-column protection remain in place.
+- No new official-page requests, schedule, services, secrets, frontend components or schema changes. Run `python -m unittest discover -s tests -p test_verify_jobs.py -v`.

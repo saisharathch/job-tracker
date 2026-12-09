@@ -1,6 +1,9 @@
 import unittest,json
 from datetime import datetime,timezone
-from tracker.verify_jobs import assess_page,choose,approved
+from tracker.verify_jobs import assess_page,choose,approved,company_rows,reconcile
+from tracker import sheet
+from types import SimpleNamespace
+from unittest.mock import Mock
 NOW=datetime(2026,11,30,tzinfo=timezone.utc)
 URL="https://careers.walmart.com/us/en/jobs/R-12345"
 ROW={"job_key":"workday:walmart:R-12345","company":"Walmart","job_url":URL,"status":"Pending verification","tracking_status":"New","notes":"keep"}
@@ -29,4 +32,67 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(approved("Walmart","https://example.com/jobs/R-12345"))
         self.assertEqual(len(choose([("Walmart",2,ROW)],{},NOW)),1)
         self.assertFalse(choose([("Walmart",2,dict(ROW,tracking_status="Applied"))],{},NOW))
+
+class VerificationPublicationTests(unittest.TestCase):
+    def values(self,*rows):
+        headers=sheet.COMPANY_JOB_HEADERS
+        return [headers]+[[row.get(h,"") for h in headers] for row in rows]
+
+    def test_batched_reads_use_quoted_ranges_and_preserve_row_numbers(self):
+        names=["Lowe's"]+[f"Employer {i}" for i in range(6)]
+        tabs={name:SimpleNamespace(col_count=26) for name in names}
+        sh=Mock()
+        def batch(ranges,params):
+            return {"valueRanges":[{"range":r.replace("!A:Z","!A1:Z3"),
+                    "values":self.values({},dict(ROW,company=r))} for r in ranges]}
+        sh.values_batch_get.side_effect=batch
+        rows=company_rows(sh,tabs,names+names[:1])
+        self.assertEqual(sh.values_batch_get.call_count,2)
+        self.assertEqual(sh.values_batch_get.call_args_list[0].args[0][0],"'Lowe''s'!A:Z")
+        self.assertEqual([(name,n) for name,n,_ in rows],[(name,3) for name in names])
+
+    def test_bad_response_fails_closed(self):
+        sh=Mock()
+        tabs={"Walmart":SimpleNamespace(col_count=25)}
+        for entries in ([],[{"range":"Other!A1:Y2","values":self.values(ROW)}],
+                        [{"range":"Walmart!A1:Y2","values":[["wrong"]]}]):
+            sh.values_batch_get.return_value={"valueRanges":entries}
+            with self.assertRaises(ValueError):
+                company_rows(sh,tabs,["Walmart"])
+        self.assertEqual(sh.values_batch_get.call_args.args[0],["'Walmart'!A:Y"])
+
+    def test_duplicate_queue_key_and_changed_url(self):
+        self.assertFalse(choose([("Walmart",2,ROW),("Walmart",3,ROW)],{},NOW))
+        self.assertFalse(choose([("Other",2,ROW)],{},NOW))
+        old=[ROW["job_key"],"Walmart",URL,"","","","2026-12-10T00:00:00+00:00"]
+        self.assertFalse(choose([("Walmart",2,ROW)],{ROW["job_key"]:old},NOW))
+        old[2]=URL+"-old"
+        self.assertEqual(len(choose([("Walmart",2,ROW)],{ROW["job_key"]:old},NOW)),1)
+
+    def test_reconcile_moved_row_and_preserve_manual_changes(self):
+        other=dict(ROW,job_key="other")
+        current=dict(ROW,notes="updated",tracking_status="Interested")
+        existing,updates,skipped=reconcile("Walmart",[(ROW,{"status":"Closed","notes":"wrong"})],self.values(other,current))
+        self.assertFalse(skipped)
+        self.assertEqual(updates[0][0],3)
+        self.assertEqual(updates[0][1]["status"],"Closed")
+        self.assertEqual(updates[0][1]["notes"],"updated")
+        self.assertEqual(updates[0][1]["tracking_status"],"Interested")
+        self.assertEqual(existing[1][1]["status"],ROW["status"])
+
+    def test_changed_or_duplicate_rows_deferred(self):
+        for current in ([],[ROW,ROW],[dict(ROW,status="Closed")],
+                        [dict(ROW,job_url=URL+"-new")],[dict(ROW,tracking_status="Applied")],
+                        [dict(ROW,last_seen="later")]):
+            _,updates,skipped=reconcile("Walmart",[(ROW,{"status":"Excluded"})],self.values(*current))
+            self.assertFalse(updates)
+            self.assertEqual(skipped,{ROW["job_key"]})
+
+    def test_no_op_does_not_write(self):
+        _,updates,skipped=reconcile("Walmart",[(ROW,{"status":ROW["status"]})],self.values(ROW))
+        self.assertFalse(updates)
+        self.assertFalse(skipped)
+
 if __name__=="__main__": unittest.main()
+
+
