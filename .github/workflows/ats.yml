@@ -131,3 +131,15 @@ jobs:
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+
+  mirror:
+    # Invoke directly as a dependent job instead of relying on delivery of a
+    # secondary workflow_run event. Failed/partial collection never publishes
+    # a new supposedly complete database generation.
+    needs: run
+    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/database-sync.yml
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SHEET_ID: ${{ secrets.SHEET_ID }}
+      GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}

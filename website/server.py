@@ -365,7 +365,7 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
         response.headers["X-Tracker-Cache"]="bypass" if refresh or view=="applications" else "miss"
         try:
             import gspread
-            values=snapshot_values(VIEWS[view]) if view in ("audit","insights","analytics","unknown","matches") else None
+            values=snapshot_values(VIEWS[view]) if not refresh and view in ("audit","insights","analytics","unknown","matches") else None
             source="postgresql" if values is not None else "sheets"
             if view=="matches" and values is not None:
                 canonical=mirror_company_rows()
@@ -651,7 +651,7 @@ def jobs(response:Response,saved:bool=False,user=Depends(authorized),
             return job_page(cached[1],limit,offset,q,company,location,status,sort,cached[2],**filters)
         response.headers["X-Tracker-Cache"]="bypass" if refresh or saved else "miss"
         try:
-            raw=None if saved else mirror_company_rows()
+            raw=None if saved or refresh else mirror_company_rows()
             source="postgresql" if raw is not None else "sheets"
             if raw is None:
                 with timed_stage("sheets"):

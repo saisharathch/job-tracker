@@ -25,3 +25,10 @@ No subscription, new API credentials, database migrations or increased scraping 
 - Salary extraction preserves stated annual/hourly periods and cents. It avoids bonus/equity, mixed currency, one-sided and conflicting text ranges. Structured one-sided pay and foreign currency are displayed when stated but are not included in USD numeric range filters.
 - Employment type and pay are visible on job cards/details and Top Matches; Browse Jobs shows employment-type coverage counts. Existing company sheets gain one appended scraper column without shifting application status or notes; old headers remain readable during rollout. No database DDL or paid service is needed.
 - Coverage grows as the existing collection and verification jobs successfully revisit listings. Unknown compensation and employment types may remain unknown when employers do not disclose them.
+
+## Phase 39 — Freshness and publication
+
+- The main ATS workflow runs at minute 17 every three hours (UTC); indexed discovery runs on alternate scheduled executions. GitHub scheduling is best effort and employer outages can delay listings.
+- After a fully successful collection, the same Actions run invokes the existing optional PostgreSQL import as a dependent job. Manual shadow sync remains available. If the database secret is unset, the import is intentionally skipped; a failed import is reported separately from collection and normal expired/invalidated snapshots fall back to Sheets.
+- Clicking **Reload** reads the authoritative Google Sheets data directly, bypassing the browser cache, Render cache, PostgreSQL mirror and Cloudflare edge. Ordinary navigation retains fast cached/mirror reads. Reload does not initiate scraping of employer websites or guarantee a newer employer posting.
+- Verify a successful collection and its dependent mirror job in the Actions run. After collection, test Reload in Browse Jobs and Top Matches. No new recurring jobs, credentials, paid services or database migrations are needed.

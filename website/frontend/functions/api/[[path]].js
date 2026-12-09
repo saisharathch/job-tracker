@@ -7,7 +7,7 @@ export async function onRequest({request,env={}}) {
   // Opt-in only. The edge Worker is private and reads only existing sessions
   // and complete snapshots. Fall back on unavailability, never replay writes.
   if (env.EDGE_READS_ENABLED==="true" && env.EDGE_READS && request.method==="GET" &&
-      !request.headers.has("authorization") && EDGE_PATHS.has(url.pathname)) {
+      !request.headers.has("authorization") && !url.search && EDGE_PATHS.has(url.pathname)) {
     try {
       const edge=await env.EDGE_READS.fetch(request);
       const type=edge.headers.get("content-type")||"";

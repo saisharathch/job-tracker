@@ -36,13 +36,15 @@ test('only exact read routes and query shapes are supported',async()=>{
  }
  assert.equal((await handle(new Request(url+'/api/session',{method:'POST'}),env,read)).status,503);
  assert.equal((await handle(req('/api/session',{Authorization:'Bearer token'}),env,read)).status,503);
- const r=await handle(req('/api/views/matches?refresh=true'),env,async()=>({status:200,data:{columns:['title'],rows:[]}}));
- assert.equal(r.status,200);
+ let calls=0;
+ const r=await handle(req('/api/views/matches?refresh=true'),env,async()=>{calls++;return {status:200,data:{columns:['title'],rows:[]}}});
+ assert.equal(r.status,503);
+ assert.equal(calls,0);
 });
 
 test('Phase 20 reports use explicit route and preserve auth denials; old DB errors fallback',async()=>{
  for(const route of ['insights','analytics','audit','unknown']){
-  const response=await handle(req('/api/views/'+route+'?refresh=true'),env,async(hash,actual)=>{
+  const response=await handle(req('/api/views/'+route),env,async(hash,actual)=>{
    assert.equal(actual,route);return {status:200,data:{columns:['name'],rows:[]}};
   });
   assert.equal(response.status,200);

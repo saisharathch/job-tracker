@@ -38,7 +38,8 @@ export async function handle(request,env,read){
   if(url.pathname==='/api/config'&&!url.search)return json({google_client_id:clientId});
   const route=ROUTES.get(url.pathname);
   const report=route==='matches'||REPORT_ROUTES.has(route);
-  if(!route||(url.search&&!(report&&url.search==='?refresh=true')))return unavailable();
+  // Explicit reload must reach the authoritative source, not an older mirror.
+  if(!route||url.search)return unavailable();
   const token=sessionToken(request);
   if(!token)return json({detail:'Sign in required'},401);
   try{
