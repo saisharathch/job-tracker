@@ -10,6 +10,7 @@ from urllib3.util.retry import Retry
 
 from .matcher import find_salary
 from .posting_dates import exact, indexed
+from .board_integrity import parse_board
 
 _session = requests.Session()
 _session.headers["User-Agent"] = "job-tracker/1.0 (personal job search automation)"
@@ -85,42 +86,43 @@ def _date(value) -> str:
 
 def fetch_greenhouse(token, company):
     data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs", content="true")
-    jobs = []
-    entries = data["jobs"]
-    reported = (data.get("meta") or {}).get("total")
-    if reported is not None and int(reported) != len(entries):
-        raise ValueError(f"Incomplete Greenhouse board: {len(entries)} of {reported} listings")
-    if len({str(j["id"]) for j in entries}) != len(entries):
-        raise ValueError("Duplicate Greenhouse listing IDs; completeness unconfirmed")
-    for j in entries:
+    if not isinstance(data, dict) or "jobs" not in data:
+        raise ValueError("Unexpected Greenhouse board envelope")
+    meta = data.get("meta")
+    issues = {"malformed_metadata": 1} if meta is not None and not isinstance(meta, dict) else {}
+    total = meta.get("total") if isinstance(meta, dict) else None
+
+    def parse(j):
         desc = clean_html(j.get("content"))
-        loc = (j.get("location") or {}).get("name", "")
+        loc = (j.get("location") or {}).get("name", "") or ""
         dept = ", ".join(d.get("name", "") for d in j.get("departments", []) or [])
-        jobs.append(Job("greenhouse", token, company, str(j["id"]), j.get("title", ""), loc, dept,
-                        find_salary(desc), exact(j.get("first_published")) or indexed([{"content": desc}]),
-                        j.get("absolute_url", ""), desc, "remote" in loc.lower()))
-    return jobs
+        return Job("greenhouse", token, company, str(j["id"]), j.get("title", ""), loc, dept,
+                   find_salary(desc), exact(j.get("first_published")) or indexed([{"content": desc}]),
+                   j.get("absolute_url", ""), desc, "remote" in loc.lower())
+
+    return parse_board(data["jobs"], parse, reported_total=total, issues=issues)
 
 
 def fetch_ashby(token, company):
     data = _get_json(f"https://api.ashbyhq.com/posting-api/job-board/{token}", includeCompensation="true")
-    jobs = []
-    for j in data.get("jobs", []):
-        if j.get("isListed") is False:
-            continue
+    if not isinstance(data, dict) or "jobs" not in data:
+        raise ValueError("Unexpected Ashby board envelope")
+
+    def parse(j):
         desc = j.get("descriptionPlain") or clean_html(j.get("descriptionHtml"))
         comp = (j.get("compensation") or {}).get("compensationTierSummary", "") or find_salary(desc)
         loc = j.get("location", "") or ""
-        jobs.append(Job("ashby", token, company, str(j["id"]), j.get("title", ""), loc,
-                        j.get("department", "") or "", comp, _date(j.get("publishedAt")),
-                        j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower(), j.get("employmentType")))
-    return jobs
+        return Job("ashby", token, company, str(j["id"]), j.get("title", ""), loc,
+                   j.get("department", "") or "", comp, _date(j.get("publishedAt")),
+                   j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower(), j.get("employmentType"))
+
+    return parse_board(data["jobs"], parse, hidden=lambda j: j.get("isListed") is False)
 
 
 def fetch_lever(token, company):
     data = _get_json(f"https://api.lever.co/v0/postings/{token}", mode="json")
-    jobs = []
-    for j in data:
+
+    def parse(j):
         parts = [j.get("descriptionPlain", "")]
         for lst in j.get("lists", []) or []:       # requirements / responsibilities live here
             parts.append(lst.get("text", ""))
@@ -129,11 +131,12 @@ def fetch_lever(token, company):
         desc = "\n".join(p for p in parts if p)
         cat = j.get("categories") or {}
         loc = cat.get("location", "") or ""
-        jobs.append(Job("lever", token, company, str(j["id"]), j.get("text", ""), loc,
-                        cat.get("team", "") or "", find_salary(desc), _date(j.get("createdAt")),
-                        j.get("hostedUrl", ""), desc,
-                        j.get("workplaceType") == "remote" or "remote" in loc.lower(), cat.get("commitment")))
-    return jobs
+        return Job("lever", token, company, str(j["id"]), j.get("text", ""), loc,
+                   cat.get("team", "") or "", find_salary(desc), _date(j.get("createdAt")),
+                   j.get("hostedUrl", ""), desc,
+                   j.get("workplaceType") == "remote" or "remote" in loc.lower(), cat.get("commitment"))
+
+    return parse_board(data, parse)
 
 
 def fetch_smartrecruiters(token, company):
@@ -181,3 +184,4 @@ def fetch_jobs(ats, token, company):
     if ats not in ADAPTERS:
         raise ValueError(f"unsupported ATS '{ats}'")
     return ADAPTERS[ats](token, company)
+

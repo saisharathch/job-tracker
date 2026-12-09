@@ -1,8 +1,8 @@
 import React,{useEffect,useState} from 'react';
-import {Briefcase,Search,Bookmark,FileText,ClipboardList,Calendar,Layout,Clock,TrendingUp,BarChart3,CheckCircle2,HelpCircle,Sparkles,ChevronLeft,ChevronRight,Sun,Moon,LogOut,Menu,X,type LucideIcon} from 'lucide-react';
+import {Briefcase,Building2,Search,Bookmark,FileText,ClipboardList,Calendar,Layout,Clock,TrendingUp,BarChart3,CheckCircle2,HelpCircle,Sparkles,ChevronLeft,ChevronRight,Sun,Moon,LogOut,Menu,X,type LucideIcon} from 'lucide-react';
 
-const icons:Record<string,LucideIcon>={dashboard:Layout,matches:Sparkles,jobs:Search,saved:Bookmark,digest:FileText,applications:Briefcase,planner:Calendar,board:Layout,followups:Clock,insights:TrendingUp,analytics:BarChart3,audit:CheckCircle2,unknown:HelpCircle};
-const groups=[{title:'Discover',keys:['dashboard','matches','jobs','saved','digest']},{title:'Track',keys:['applications','planner','board','followups']},{title:'Insights',keys:['insights','analytics','audit','unknown']}];
+const icons:Record<string,LucideIcon>={dashboard:Layout,matches:Sparkles,jobs:Search,companies:Building2,saved:Bookmark,digest:FileText,applications:Briefcase,planner:Calendar,board:Layout,followups:Clock,insights:TrendingUp,analytics:BarChart3,audit:CheckCircle2,unknown:HelpCircle};
+const groups=[{title:'Discover',keys:['dashboard','matches','jobs','companies','saved','digest']},{title:'Track',keys:['applications','planner','board','followups']},{title:'Insights',keys:['insights','analytics','audit','unknown']}];
 const mobileKeys=['dashboard','jobs','saved','applications'];
 const mobileNames:Record<string,string>={dashboard:'Home',matches:'Matches',jobs:'Jobs',saved:'Saved',applications:'Track'};
 type Props={views:string[][];view:string;collapsed:boolean;dark:boolean;onCollapse:()=>void;onNavigate:(view:string)=>void;onTheme:()=>void;onSignOut:()=>void;blocked:boolean};
@@ -20,4 +20,5 @@ export default function WorkspaceNav({views,view,collapsed,dark,onCollapse,onNav
   {more&&<><button className="mobile-more-backdrop" aria-label="Close more navigation" onClick={()=>setMore(false)}/><section className="mobile-more" id="mobile-more" aria-label="More navigation"><div className="mobile-more-head"><strong>Workspace</strong><button aria-label="Close more navigation" onClick={()=>setMore(false)}><X size={21}/></button></div><nav aria-label="Other views">{views.filter(([v])=>!mobileKeys.includes(v)).map(([v,label])=>nav(v,label))}</nav>{account}</section></>}
  </>;
 }
+
 

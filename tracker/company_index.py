@@ -187,7 +187,12 @@ def run():
         companies.append_row(["Target",TARGET["home"],"indexed","target","TRUE"],value_input_option="RAW")
     elif matches and matches[0]["ats_type"]!="indexed":
         companies.update([["indexed","target"]],f"C{matches[0]['row']}:D{matches[0]['row']}",value_input_option="RAW")
+    if attempts:
+        from .company_directory import TARGET_LOG, TARGET_LOG_HEADERS
+        log = sheet._get_or_create(sh, TARGET_LOG, TARGET_LOG_HEADERS)
+        log.append_row(["Target", now.isoformat(), "Search error" if error else "Search OK"], value_input_option="RAW")
     print(f"Target publication: searches={attempts}, cache={len(cache)}, new={len(appends)}, updated={len(updates)}, pending={sum(r.get('status')==PENDING for _,r in actual)}, readback=OK, error={error or 'none'}",flush=True)
     if error: raise RuntimeError("Target discovery stopped: "+error)
 
 if __name__=="__main__": run()
+

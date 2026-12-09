@@ -47,6 +47,22 @@ class WebsiteTests(unittest.TestCase):
                 self.assertEqual(response.headers["cache-control"],"private, no-store")
             connect.assert_called_once()
 
+    def test_company_directory_private_cached_and_authoritative_reload(self):
+        from tracker.company_directory import HEADERS
+        self.assertEqual(self.client.get("/api/views/companies").status_code,401)
+        values=[HEADERS,["Acme","https://example.com/careers","Monitoring","greenhouse","Search completed","2","1","0","","","direct","2026-12-09T18:00:00+00:00"]]
+        with patch.object(server,"snapshot_values",return_value=values) as mirror, patch.object(server.sheet,"connect") as connect:
+            connect.return_value.worksheet.return_value.get_all_values.return_value=values
+            first=self.client.get("/api/views/companies",headers=self.headers)
+            self.assertEqual(first.status_code,200)
+            self.assertEqual(first.json()["rows"][0]["monitoring"],"Monitoring")
+            self.assertEqual(first.headers["cache-control"],"private, no-store")
+            self.assertEqual(self.client.get("/api/views/companies",headers=self.headers).headers["X-Tracker-Cache"],"hit")
+            refreshed=self.client.get("/api/views/companies?refresh=true",headers=self.headers)
+            self.assertEqual(refreshed.json()["source"],"sheets")
+            connect.assert_called_once()
+            mirror.assert_called_once_with("Company Directory")
+
     def test_applications_are_uncached_and_normalized(self):
         with patch.object(server.sheet,"connect") as connect:
             ws=connect.return_value.worksheet.return_value
@@ -114,3 +130,4 @@ class WebsiteTests(unittest.TestCase):
             ws.batch_update.assert_not_called()
 
 if __name__=="__main__": unittest.main()
+

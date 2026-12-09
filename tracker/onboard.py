@@ -1,4 +1,6 @@
 """Explicit, one-time batch 1 onboarding. Never overwrite existing company rows."""
+from .board_integrity import complete_board
+
 BATCH = [
     ("DoorDash", "doordashusa"), ("StockX", "stockx"), ("Faire", "faire"),
     ("Flexport", "flexport"), ("Klaviyo", "klaviyo"), ("Attentive", "attentive"),
@@ -18,7 +20,7 @@ def onboard(ws, fetch, existing):
     for name, token in pending_rows(existing):
         try:
             found = fetch("greenhouse", token, name)
-            if not found or not all(j.id and j.title and j.url and j.description.strip() for j in found):
+            if not complete_board(found) or not all(j.id and j.title and j.url for j in found):
                 raise ValueError("Empty or incomplete board")
         except Exception as exc:
             print(f"Batch 1: {name} not enabled ({type(exc).__name__}); retry next run")
@@ -29,3 +31,4 @@ def onboard(ws, fetch, existing):
     if ready:
         ws.append_rows(ready, value_input_option="RAW")
     return jobs
+

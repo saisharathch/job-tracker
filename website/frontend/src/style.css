@@ -547,3 +547,59 @@
 .workspace .salary-range small{line-height:1.5;color:var(--muted)}
 .workspace .job-salary{font-size:12px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere;max-width:100%}
 @media(max-width:760px){.workspace .salary-range button{min-height:44px}.workspace .salary-range input{font-size:16px}}
+
+
+/* Company directory: compact evidence cards, responsive without table overflow. */
+.company-directory{min-width:0;display:grid;gap:16px}
+.directory-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.directory-metrics>div,.directory-toolbar{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+.directory-metrics strong{display:block;font-size:27px;font-variant-numeric:tabular-nums;margin-top:4px}
+.directory-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.directory-toolbar>div{display:flex;align-items:center;gap:8px;flex:1 1 150px;align-self:center}
+.directory-toolbar label{display:grid;gap:5px;flex:0 1 190px;font-size:13px;min-width:0}
+.directory-note{margin:0;font-size:13px;line-height:1.5;opacity:.82}
+.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.directory-card{display:flex;flex-direction:column;gap:13px;padding:17px;min-width:0;border-radius:12px}
+.directory-card-head{display:flex;align-items:center;gap:12px;min-width:0}
+.directory-card-head>div{min-width:0}
+.directory-card h2{font-size:18px;margin:0 0 4px;overflow-wrap:anywhere}
+.directory-card-head small{text-transform:capitalize}
+.directory-badges{display:flex;gap:6px;flex-wrap:wrap}
+.directory-badge{display:inline-block;padding:5px 9px;border-radius:20px;background:var(--lane);color:var(--ink);font-size:12px;line-height:1.3}
+.directory-active{background:#d8f4e9;color:#075c49}
+.directory-job-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:11px 0;border-block:1px solid var(--border)}
+.directory-job-counts>div{min-width:0}
+.directory-job-counts small{display:block;font-size:11px;overflow-wrap:anywhere}
+.directory-job-counts strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;margin-top:4px}
+.directory-dates{display:grid;gap:9px;margin:0;font-size:12px}
+.directory-dates>div{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.directory-dates dt{display:flex;align-items:center;gap:5px;margin:0;font-weight:600;text-transform:none}
+.directory-dates dd{margin:0;overflow-wrap:anywhere}
+.directory-browse{display:flex;justify-content:space-between;align-items:center;margin-top:auto;color:var(--accent);font-weight:600}
+@media(max-width:720px){.directory-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.directory-metrics>div{padding:12px}.directory-toolbar label{flex:1 1 135px}.directory-toolbar>div{flex:1 1 100%}.directory-card{padding:14px}}
+
+/* Phase 52: jobs first; filters and tools are available only on request. */
+.workspace .topbar{margin-bottom:14px}
+.workspace .compact-heading{margin-bottom:12px;align-items:center}
+.workspace .compact-heading h1{font-size:clamp(23px,2.4vw,30px);margin:0;line-height:1.2}
+.workspace .compact-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.workspace .compact-actions .toggle{margin:0;padding:2px}
+.workspace .compact-actions .toggle button{padding:7px 8px;min-height:32px}
+.workspace .compact-actions>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;padding:8px 11px;border:1px solid var(--border);border-radius:8px;min-height:39px}
+.workspace .compact-actions button[aria-expanded=true]{background:var(--soft);color:var(--accent)}
+.workspace .filter-number{min-width:18px;height:18px;display:grid;place-items:center;background:var(--soft);color:var(--accent);border-radius:9px;font-size:11px;font-weight:700}
+.workspace .compact-filter-panel,.workspace .compact-tools-panel{padding:12px;border:1px solid var(--border);background:var(--panel);border-radius:10px;margin:0 0 12px;min-width:0}
+.workspace .compact-filter-panel[hidden],.workspace .compact-tools-panel[hidden]{display:none!important}
+.workspace .compact-filter-panel .filters{border:0;padding:0;margin:0 0 10px}
+.workspace .compact-filter-panel .smartsearch,.workspace .compact-filter-panel .report-filters{border:0;box-shadow:none;padding:0;margin:8px 0}
+.workspace .compact-tools-panel .career-panel,.workspace .compact-tools-panel .match-alerts{border:0;box-shadow:none;padding:0;margin:0}
+.workspace .compact-filter-panel .done-filters{display:block;margin:10px 0 0 auto;color:var(--accent);font-weight:650;padding:7px 16px}
+.workspace .resulthead{margin-bottom:8px}
+.workspace .directory-toolbar{padding:10px 12px}
+.workspace .directory-job-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.workspace .directory-evidence,.workspace .directory-summary{margin:0;min-width:0;color:var(--muted)}
+.workspace .directory-evidence summary,.workspace .directory-summary summary{font-size:12px;cursor:pointer}
+.workspace .directory-evidence[open] .directory-badges{margin:10px 0}
+.workspace .directory-summary[open] .directory-note{margin-top:8px}
+@media(min-width:1101px){.workspace .contentlayout.discovery-split{--split-height:clamp(390px,calc(100dvh - 170px),1000px)}}
+@media(max-width:760px){.workspace .topbar{margin-bottom:12px}.workspace .compact-heading{gap:9px}.workspace .compact-actions{gap:5px}.workspace .compact-actions>button{min-height:44px;padding:7px 10px}.workspace .compact-actions .toggle button{min-height:40px}.workspace .compact-filter-panel{padding:9px}.workspace .compact-filter-panel select{min-height:44px}.workspace .compact-filter-panel .done-filters{min-height:44px}}
