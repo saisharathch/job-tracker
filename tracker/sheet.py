@@ -256,6 +256,31 @@ def read_companies(ws):
     return out
 
 
+SOURCE_BATCH=6
+
+def company_values(sh,tabs,names):
+    """Use bounded batch reads; a missing response must not shift row identities."""
+    names=list(dict.fromkeys(name for name in names if name in tabs))
+    from gspread.utils import rowcol_to_a1
+    for offset in range(0,len(names),SOURCE_BATCH):
+        chunk=names[offset:offset+SOURCE_BATCH]
+        ranges=["'"+name.replace("'","''")+"'!A:"+rowcol_to_a1(1,min(tabs[name].col_count,len(COMPANY_JOB_HEADERS)))[:-1] for name in chunk]
+        payload=sh.values_batch_get(ranges,params={"valueRenderOption":"FORMATTED_VALUE","majorDimension":"ROWS"})
+        entries=payload.get("valueRanges",[])
+        if len(entries)!=len(chunk):
+            raise ValueError("Incomplete company source batch")
+        for name,entry in zip(chunk,entries):
+            returned=entry.get("range","").rsplit("!",1)[0]
+            if returned.startswith("'") and returned.endswith("'"):
+                returned=returned[1:-1].replace("''","'")
+            if returned!=name:
+                raise ValueError("Unexpected company source range")
+            values=entry.get("values",[])
+            if not values or not company_headers(values[0]):
+                raise ValueError("Company header mismatch")
+            yield name, values
+
+
 def read_jobs(ws):
     vals = ws.get_all_values()[1:]
     return [(i, row_to_dict(v)) for i, v in enumerate(vals, start=2)]
@@ -440,3 +465,4 @@ def filter_unapplied(sh, ws, metadata=None):
             and existing.get("filterSpecs") == target["filterSpecs"]):
         return
     sh.batch_update({"requests": [{"setBasicFilter": {"filter": target}}]})
+

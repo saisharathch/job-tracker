@@ -36,3 +36,16 @@ No new network requests, paid services, secrets, schedules, Sheets schemas or ma
 - Before a proposed write, reread the affected tab and resolve the unique current row by key. Defer removed, duplicate, changed or already-tracked records without saving a new cooldown. Preserve current manual fields and write only changed scraper-owned ranges. Confirm unique identity, URL and status on readback.
 - This reduces stale-row risk but Sheets does not offer an atomic compare-and-swap across the read and write; simultaneous edits/sorts during that narrow window cannot be fully ruled out. Existing workflow concurrency, readback and manual-column protection remain in place.
 - No new official-page requests, schedule, services, secrets, frontend components or schema changes. Run `python -m unittest discover -s tests -p test_verify_jobs.py -v`.
+
+
+## Phases 54–60 — Final optimization cycle
+
+Explicit expiry is parsed as a date (past UTC date only) or an offset-aware timestamp (past instant). The official structured posting must match its requisition/URL and employer, allowing common corporate suffixes. Ambiguous endpoint errors do not close records. Existing application data and the 30-day browsing window remain intact.
+
+The expansion queue reuses the catalog's additional Greenhouse candidates; no guessed board is activated without existing metadata and complete-adapter checks. The limits remain three attempts per run and 85 registered companies. A candidate's inclusion is not proof of live hiring.
+
+Rank ties favor more matched required skill buckets, then posting age and stable identity. Sponsorship questions and conditional availability do not count as an affirmative statement. These are deterministic evidence rules, not independent visa or hiring guarantees.
+
+Shared six-sheet batches validate the returned worksheet identity and headers before report publication. Snapshot reads likewise validate identity. Safe repeatable requests can recover from transport interruptions with bounded retries; ambiguous append/create requests are not replayed. Invalid report listing URLs are rejected without making network requests, and unsafe output fails the existing publication quality gate. No schema or frontend changes, and no new collection cadence.
+
+Regression tests: `python -m unittest discover -s tests -p test_optimization_cycle.py -v`, `python -m unittest discover -s tests -p test_verify_jobs.py -v`, plus existing website database synchronization tests.

@@ -21,6 +21,14 @@ class VerificationTests(unittest.TestCase):
         self.assertNotIn("notes",patch)
     def test_expired(self):
         self.assertEqual(assess_page(ROW,page(validThrough="2026-11-28"),NOW)[1],{"status":"Closed"})
+    def test_expiry_requires_matching_employer_and_url(self):
+        for changes in ({"hiringOrganization":{}},{"hiringOrganization":{"name":"Walmart competitor"}},
+                        {"url":"https://careers.walmart.com/us/en/jobs/R-99999"},
+                        {"validThrough":"2026-11-28garbage"}):
+            values={"validThrough":"2026-11-28",**changes}
+            self.assertNotEqual(assess_page(ROW,page(**values),NOW)[1].get("status"),"Closed")
+        self.assertEqual(assess_page(ROW,page(validThrough="2026-11-29T22:00:00Z",
+            hiringOrganization={"name":"Walmart Inc."}),NOW)[1],{"status":"Closed"})
     def test_wrong_id(self):
         self.assertFalse(assess_page(ROW,page(identifier={"value":"R-99999"}),NOW)[1])
     def test_no_sponsor(self):
@@ -94,5 +102,6 @@ class VerificationPublicationTests(unittest.TestCase):
         self.assertFalse(skipped)
 
 if __name__=="__main__": unittest.main()
+
 
 

@@ -52,12 +52,24 @@ def identity_ok(company,metadata):
     actual=normalize(metadata.get("name"))
     return bool(actual and actual in ({expected}|ALIASES.get(expected,set())))
 
+def candidate_pool():
+    from .catalog import rows
+    from .onboard import BATCH
+    candidates=list(CANDIDATES)
+    used={normalize(n) for n,_ in candidates+BATCH}
+    tokens={t.casefold() for _,t in candidates+BATCH}
+    for name,_,ats,token,*_ in rows():
+        if ats=="greenhouse" and normalize(name) not in used and token.casefold() not in tokens:
+            candidates.append((name,token))
+            used.add(normalize(name)); tokens.add(token.casefold())
+    return candidates
+
 def pick(existing,history,now,limit=MAX_ATTEMPTS):
     names={normalize(c["company"]) for c in existing}
     tokens={c["board_token"].casefold() for c in existing if c["ats_type"]=="greenhouse"}
     if len(names)>=MAX_COMPANIES:return []
     due=[]
-    for i,(name,token) in enumerate(CANDIDATES):
+    for i,(name,token) in enumerate(candidate_pool()):
         if normalize(name) in names or token.casefold() in tokens:continue
         old=history.get(name,{})
         if old.get("next_attempt_utc","")>now.isoformat():continue
@@ -112,4 +124,5 @@ def run(sh,companies_ws,fetch,existing,now=None,probe=metadata):
         ws.append_rows(records,value_input_option="RAW")
     print(f"Company expansion: attempted={len(selected)}, enabled={len(ready)}, cap={MAX_COMPANIES}",flush=True)
     return jobs
+
 

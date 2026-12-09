@@ -80,11 +80,18 @@ class SourceBatchTests(unittest.TestCase):
         blank=MagicMock(title="A1")
         blank.get_all_values.return_value=[]
         sh.worksheets.return_value=[first,blank]
-        sh.values_batch_get.return_value={"valueRanges":[{"values":[["a","b"],["one"]]},{}]}
+        sh.values_batch_get.return_value={"valueRanges":[{"range":"'Acme''s jobs'!A1:B2","values":[["a","b"],["one"]]},{"range":"'A1'!A1:Z100"}]}
         self.assertEqual(list(migrate.source_values(sh)),[("Acme's jobs",[["a","b"],["one",""]]),("A1",[])])
         self.assertEqual(sh.values_batch_get.call_args.args[0],["'Acme''s jobs'","'A1'"])
         first.get_all_values.assert_not_called()
         blank.get_all_values.assert_called_once()
+
+    def test_wrong_sheet_identity_fails_closed(self):
+        sh=MagicMock()
+        sh.worksheets.return_value=[MagicMock(title="Company")]
+        sh.values_batch_get.return_value={"valueRanges":[{"range":"Other!A1:B2","values":[["a","b"]]}]}
+        with self.assertRaises(ValueError):
+            list(migrate.source_values(sh))
 
     def test_missing_batch_response_fails_closed(self):
         sh=MagicMock()
@@ -118,3 +125,4 @@ class SnapshotReuseTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

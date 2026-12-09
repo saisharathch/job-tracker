@@ -54,6 +54,7 @@ def skill_match(stack, skills):
 
 def role_key(value):
     key = re.sub(r"[-_\s]+", "", value.casefold())
-    return {"frontenddeveloper": "frontend", "frontendengineer": "frontend",
+    return {"fullstacksoftwareengineer": "fullstack", "frontendsoftwareengineer": "frontend", "backendsoftwareengineer": "backend", "frontenddeveloper": "frontend", "frontendengineer": "frontend",
             "backenddeveloper": "backend", "backendengineer": "backend",
             "fullstackdeveloper": "fullstack", "fullstackengineer": "fullstack"}.get(key, key)
+

@@ -47,6 +47,12 @@ def retrieve(url):
     if r.status_code!=200: return "Unverified HTTP "+str(r.status_code),""
     if len(r.content)>4_000_000: return "Oversized page",""
     return "OK",r.text
+def employer_key(value):
+    value=re.sub(r"[^a-z0-9 ]","",str(value).casefold())
+    value=re.sub(r"^the\s+","",value.strip())
+    value=re.sub(r"\s+(?:incorporated|inc|llc|corporation|corp|limited|ltd)$","",value)
+    return value.replace(" ","")
+
 def matching_post(row,html):
     url=row["job_url"]; jid=row.get("job_key","").rsplit(":",1)[-1].upper()
     candidates=[]
@@ -55,26 +61,42 @@ def matching_post(row,html):
         pid=str(ident.get("value","") if isinstance(ident,dict) else ident or "").upper()
         pu=p.get("url") or ""
         if pid and pid!=jid: continue
+        # Conflicting explicit URLs are weaker than matching identity evidence.
+        if pu and (not isinstance(pu,str) or pu.rstrip("/")!=url.rstrip("/")): continue
         if pid==jid or (isinstance(pu,str) and pu and pu.rstrip("/")==url.rstrip("/")):
             org=p.get("hiringOrganization") or {}
             name=str(org.get("name","") if isinstance(org,dict) else org)
-            if name and not re.search(re.escape(row["company"].replace("'","")),name.replace("'",""),re.I): continue
+            if name and employer_key(name)!=employer_key(row["company"]): continue
             candidates.append(p)
     return candidates[0] if len(candidates)==1 else None
+def expired_at(value,now):
+    """Only a valid explicit date or timezone-aware ISO timestamp can close a job."""
+    if not isinstance(value,str): return False
+    value=value.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}",value):
+            return date.fromisoformat(value)<now.date()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})",value):
+            return False
+        deadline=datetime.fromisoformat(value.replace("Z","+00:00"))
+        return deadline<now
+    except ValueError:
+        return False
+
 def assess_page(row,html,now):
     p=matching_post(row,html)
     if not p: return "No matching structured description",{}, ""
     raw=clean_html(p.get("description") or "")
     title=str(p.get("title") or "").strip()
-    valid=str(p.get("validThrough") or "")[:10]
-    try:
-        if date.fromisoformat(valid)<now.date():
-            return "Expired stated date",{"status":"Closed"},"validThrough="+valid
-    except ValueError: pass
+    valid=p.get("validThrough")
+    # Closure requires employer corroboration, not only a matching requisition ID.
+    org=p.get("hiringOrganization")
+    employer=org.get("name") if isinstance(org,dict) else org
+    if isinstance(employer,str) and employer.strip() and expired_at(valid,now):
+        return "Expired stated date",{"status":"Closed"},"validThrough="+valid
     if len(raw)<250 or not title: return "Incomplete description",{},""
     loc,remote=custom._location(p)
     why=eligibility.reason(title,raw)
-    if any(n>8 for n,_ in eligibility.requirements(raw)): why="Required experience exceeds 8 or ambiguous"
     if NON_TARGET.search(title) or re.search(r"\b(?:security engineer|network engineer|hardware engineer|intern|contractor)\b",title,re.I): why="Non-target role"
     if filters.no_sponsorship(raw): why="Explicit no sponsorship"
     if loc and filters.FOREIGN.search(loc) and not filters.confirmed_us(loc): why="Non-US location"
@@ -117,31 +139,10 @@ def choose(rows,state,now):
         selected.append((name,n,row)); counts[host]=counts.get(host,0)+1
         if len(selected)>=CAP: break
     return selected
-SOURCE_BATCH=6
-
 def company_rows(sh,tabs,names):
-    """Use bounded batch reads; a missing response must not shift row identities."""
-    names=list(dict.fromkeys(name for name in names if name in tabs))
-    from gspread.utils import rowcol_to_a1
-    rows=[]
-    for offset in range(0,len(names),SOURCE_BATCH):
-        chunk=names[offset:offset+SOURCE_BATCH]
-        ranges=["'"+name.replace("'","''")+"'!A:"+rowcol_to_a1(1,min(tabs[name].col_count,len(sheet.COMPANY_JOB_HEADERS)))[:-1] for name in chunk]
-        payload=sh.values_batch_get(ranges,params={"valueRenderOption":"FORMATTED_VALUE","majorDimension":"ROWS"})
-        entries=payload.get("valueRanges",[])
-        if len(entries)!=len(chunk):
-            raise ValueError("Incomplete verification source batch")
-        for name,entry in zip(chunk,entries):
-            returned=entry.get("range","").rsplit("!",1)[0]
-            if returned.startswith("'") and returned.endswith("'"):
-                returned=returned[1:-1].replace("''","'")
-            if returned!=name:
-                raise ValueError("Unexpected verification source range")
-            values=entry.get("values",[])
-            if not values or not sheet.company_headers(values[0]):
-                raise ValueError("Verification company header mismatch")
-            rows.extend((name,n,dict(zip(values[0],raw))) for n,raw in enumerate(values[1:],2) if any(raw))
-    return rows
+    return [(name,n,dict(zip(values[0],raw)))
+            for name,values in sheet.company_values(sh,tabs,names)
+            for n,raw in enumerate(values[1:],2) if any(raw)]
 
 def reconcile(name,proposals,values):
     """Re-resolve by key; never apply evidence to a changed or ambiguous record."""
@@ -215,3 +216,4 @@ def run():
         ws.update([HEADERS]+data,"A1",value_input_option="RAW")
     print(f"Job verification: selected={len(selected)}, HTTP={REQUESTS}, updated={written}, changed records deferred={deferred}, outcomes={counts}, readback=OK",flush=True)
 if __name__=="__main__": run()
+

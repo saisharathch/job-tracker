@@ -1,7 +1,8 @@
 """Rank eligible current jobs using private optional resume settings."""
-import os,re
+import math,os,re
 from datetime import datetime,timezone,date
 from . import sheet,eligibility,posting_freshness
+from .listing_urls import safe_listing
 OLD_HEADERS=["rank","match_score","score_basis","company","title","posted_date","age_days","verification_status","location","role_type","experience_required","sponsorship","tech_stack","skill_match_pct","matched_skills","missing_skills","job_url","job_key"]
 HEADERS=OLD_HEADERS+["salary","employment_type"]
 from .skills import tokens, skill_match, role_key
@@ -14,7 +15,7 @@ def rank(row,today,skills,years=None,roles=(),domains=()):
     if match is not None: components.append((40,match,"skills"))
     # Stored experience snippets may lack required/preferred context; only use explicitly indexed minimums.
     exp=row.get("experience_required","")
-    if years is not None and re.fullmatch(r"\d+ years \(indexed\)",exp):
+    if years is not None and math.isfinite(years) and years>=0 and re.fullmatch(r"\d+ years \(indexed\)",exp):
         minimum=int(exp.split()[0])
         components.append((25,100 if years>=minimum else 0,"experience estimate"))
     role=role_key(row.get("role_type",""))
@@ -27,10 +28,13 @@ def build(rows,today,skills,years=None,roles=()):
     ranked=[]; seen=set()
     for row in rows:
         key=row.get("job_key")
-        if not key or key in seen: continue
+        if not key or key in seen or not safe_listing(row.get("job_url")): continue
         item=rank(row,today,skills,years,roles)
         if item is not None: ranked.append(item); seen.add(key)
-    ranked.sort(key=lambda r:(r[6]!="Active",r[0]=="",-(r[0] if r[0]!="" else 0),r[5],r[2],r[3]))
+    # Prefer broader matched evidence for equal scores, then recent postings.
+    # Stable identity prevents ties from changing order with sheet traversal.
+    ranked.sort(key=lambda r:(r[6]!="Active",r[0]=="",-(r[0] if r[0]!="" else 0),
+                              -len(tokens(r[13])),r[5],r[2].casefold(),r[3].casefold(),r[16]))
     return [[i]+r for i,r in enumerate(ranked,1)]
 def run():
     sh=sheet.connect(); today=datetime.now(timezone.utc).date()
@@ -40,11 +44,9 @@ def run():
     roles=tokens(os.getenv("RESUME_ROLES",""))
     tabs={w.title:w for w in sh.worksheets()}
     rows=[]
-    for c in sheet.read_companies(tabs["Companies"]):
-        if not c["enabled"] or c["company"] not in tabs: continue
-        vals=tabs[c["company"]].get_all_values()
-        if not vals or not sheet.company_headers(vals[0]): continue
-        rows.extend(dict(zip(vals[0],r)) for r in vals[1:])
+    names=[c["company"] for c in sheet.read_companies(tabs["Companies"]) if c["enabled"]]
+    for _,vals in sheet.company_values(sh,tabs,names):
+        rows.extend(dict(zip(vals[0],r)) for r in vals[1:] if any(r))
     result=build(rows,today,skills,years,roles)
     ws=sheet._get_or_create(sh,"Top Matches",HEADERS)
     sheet.append_report_headers(ws, OLD_HEADERS, HEADERS)
@@ -58,3 +60,4 @@ def run():
     home.update([[f'=HYPERLINK("#gid={ws.id}","Top Matches")']],"K1",value_input_option="USER_ENTERED")
     print(f"Top Matches: {len(result)} eligible rows; {sum(r[1]!='' for r in result)} scored; resume skills configured={bool(skills)}",flush=True)
 if __name__=="__main__": run()
+

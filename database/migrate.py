@@ -108,6 +108,11 @@ def source_values(sh):
         if len(entries)!=len(chunk):
             raise ValueError("Incomplete snapshot source batch")
         for ws,entry in zip(chunk,entries):
+            returned=entry.get("range","").rsplit("!",1)[0]
+            if returned.startswith("'") and returned.endswith("'"):
+                returned=returned[1:-1].replace("''","'")
+            if returned!=ws.title:
+                raise ValueError("Unexpected snapshot source range")
             vals=entry.get("values")
             if not vals:
                 # Preserve the prior library behavior for genuinely empty sheets.
@@ -307,3 +312,4 @@ if __name__=="__main__":
         if type(exc).__name__ in ("OperationalError","ProgrammingError","InterfaceError"):
             print(connection_hint(exc))
         raise SystemExit(1)
+
