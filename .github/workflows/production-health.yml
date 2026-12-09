@@ -1,0 +1,31 @@
+name: Production health
+on:
+  schedule:
+    - cron: '37 14 * * *'
+  workflow_dispatch:
+  deployment_status:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tracker-production-health
+  cancel-in-progress: false
+jobs:
+  smoke:
+    # Never use a deployment URL or execute code from its ref.
+    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fixed public endpoints and recent workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_COLLECTION: ${{ github.event_name != 'deployment_status' }}
+        run: python scripts/production_checks.py

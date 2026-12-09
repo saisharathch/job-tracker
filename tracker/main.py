@@ -5,6 +5,7 @@
     python -m tracker.main --preview greenhouse:stripe   # no Sheets, just print matches
 """
 import argparse
+import os
 import time
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -245,6 +246,18 @@ def run(only="all"):
     for e in errors:
         print("  !", e)
     print(f"Collection runtime: {time.monotonic()-started:.1f}s; company errors={len(errors)}", flush=True)
+    if path := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as out:
+            out.write("## Collection metrics (ATS stage)\n\n")
+            out.write("| Metric | Count |\n| --- | ---: |\n")
+            for label, count in (
+                ("Observed requisitions", len(all_jobs)), ("Matched requisitions", len(current)),
+                ("Repeated observations", dups), ("Source errors", len(errors)),
+                ("New rows", stats["new"]), ("Updated active rows", stats["still_active"]),
+                ("Closed rows", stats["closed"]),
+            ):
+                out.write(f"| {label} | {count} |\n")
+            out.write("\nCounts describe this stage, not complete employer coverage.\n")
     if errors or not fetched_ok:
         raise RuntimeError("Company fetch failed or no enabled company row; check Run log")
 

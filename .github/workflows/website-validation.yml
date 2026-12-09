@@ -1,15 +1,10 @@
 name: Website validation
 on:
   pull_request:
-    paths:
-      - 'website/**'
-      - 'database/**'
-      - 'tracker/**'
-      - 'render.yaml'
-      - '.github/workflows/website-validation.yml'
-      - '.github/workflows/ats.yml'
-      - '.github/workflows/database-sync.yml'
   workflow_dispatch:
+concurrency:
+  group: website-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -41,18 +36,147 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: pip install -r website/requirements.txt
-      - run: python -m unittest discover -s tests -p test_compensation.py -v
-      - run: python -m unittest discover -s website/tests -v
+      - run: pip install -r website/requirements.txt 'coverage>=7.6,<8'
+      - name: Full offline collector tests and Python coverage
+        run: coverage run --source=tracker,website,database -m pytest -q tests
+      - name: Backend and database regression tests
+        run: coverage run --append --source=tracker,website,database -m unittest discover -s website/tests -v
         env:
           EDGE_TEST_DATABASE_URL: postgresql://postgres:local-ci-only@localhost:5432/edge_test
+      - name: Python coverage report
+        run: |
+          coverage report --fail-under=30
+          {
+            echo '## Python coverage'
+            echo '~~~'
+            coverage report
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Rehearse encrypted backup restore (synthetic database only)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/rehearse_backup.sh
       - run: npm install --no-audit --no-fund
         working-directory: website/frontend
-      - run: npm test
+      - name: Frontend regression tests and coverage
         working-directory: website/frontend
+        run: |
+          set -o pipefail
+          node --experimental-strip-types --experimental-test-coverage --test tests/*.test.mjs | tee /tmp/frontend-tests.txt
+          {
+            echo '## Frontend unit-test coverage'
+            echo '~~~'
+            sed -n '/start of coverage report/,$p' /tmp/frontend-tests.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run build
         working-directory: website/frontend
+      - name: Enforce JavaScript bundle budget
+        run: python scripts/check_bundle.py
       - run: npm install --no-audit --no-fund
         working-directory: website/edge
       - run: npm test && node --check index.mjs
         working-directory: website/edge
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install static analysis and audit tools
+        run: pip install 'ruff>=0.9,<1' 'bandit>=1.8,<2' 'pip-audit>=2.8,<3' -r website/requirements.txt
+      - name: Python correctness lint
+        run: ruff check --select E9,F63,F7,F82 tracker website database scripts tests
+      - name: High-severity high-confidence Python security scan
+        run: bandit -r tracker website database scripts -lll -iii --exclude website/tests
+      - name: Workflow syntax and expressions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes=
+      - name: Scan committed files for exposed secrets
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.3 dir /repo --redact --no-banner
+      - name: Python dependency audit (advisory baseline)
+        continue-on-error: true
+        run: pip-audit
+      - name: Install frontend lint tooling
+        working-directory: website/frontend
+        run: npm install --no-audit --no-fund --no-save --package-lock=false eslint@9 typescript-eslint@8
+      - name: TypeScript correctness lint
+        working-directory: website/frontend
+        run: npm exec eslint -- src
+      - name: Frontend dependency audit (advisory baseline)
+        continue-on-error: true
+        working-directory: website/frontend
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+      - name: Edge dependency audit (advisory baseline)
+        continue-on-error: true
+        working-directory: website/edge
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+
+  browser:
+    # Keep the pinned Playwright browser on a supported runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser checks
+        working-directory: website/frontend
+        run: |
+          npm install --no-audit --no-fund --no-save --package-lock=false @playwright/test@1.51.1 @axe-core/playwright@4.10.2
+          npm exec playwright -- install --with-deps chromium
+      - run: npm run build
+        working-directory: website/frontend
+      - name: Desktop, mobile and accessibility smoke tests (mock API)
+        working-directory: website/frontend
+        run: npm exec playwright -- test
+      - name: Lighthouse startup shell report (advisory baseline)
+        continue-on-error: true
+        working-directory: website/frontend
+        run: |
+          set -euo pipefail
+          npm exec vite -- preview --host 127.0.0.1 --port 4173 --strictPort >/tmp/lighthouse-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" npm exec --yes --package=lighthouse@12 -- lighthouse http://127.0.0.1:4173/ --chrome-flags='--headless --no-sandbox' --blocked-url-patterns='*accounts.google.com*' --only-categories=performance,accessibility --output=json --output-path=/tmp/tracker-lighthouse.json --quiet
+          node --input-type=module -e 'import fs from "node:fs";const x=JSON.parse(fs.readFileSync("/tmp/tracker-lighthouse.json"));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,"## Lighthouse synthetic startup shell\n\n"+Object.entries(x.categories).map(([k,v])=>k+": "+Math.round(v.score*100)).join("\n\n")+"\n")'
+
+  gate:
+    name: Tracker quality gate
+    if: always()
+    needs: [validate, quality, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all blocking checks
+        env:
+          VALIDATION: ${{ needs.validate.result }}
+          QUALITY: ${{ needs.quality.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          {
+            echo '## Pull request checks'
+            echo "| Backend/build/restore | $VALIDATION |"
+            echo "| Static quality/security | $QUALITY |"
+            echo "| Browser/accessibility | $BROWSER |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$VALIDATION" = success && test "$QUALITY" = success && test "$BROWSER" = success
