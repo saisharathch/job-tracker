@@ -32,3 +32,11 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
         run: python -m database.migrate
+      - name: Summarize failed mirror import
+        if: failure()
+        run: |
+          {
+            echo '## PostgreSQL shadow import — unsuccessful'
+            echo 'Review the failed step for the sanitized diagnostic. Check Sheets access, database connection and storage guards, then rerun the workflow.'
+            echo 'The last successful snapshot can remain available; expired or invalidated snapshots fall back to Google Sheets. A failed run does not establish data freshness.'
+          } >> "$GITHUB_STEP_SUMMARY"

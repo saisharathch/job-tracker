@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import time
 from tracker import sheet, application_management as am
 
 LIMIT=200*1024*1024
@@ -206,7 +207,31 @@ def ensure_query_indexes(cur):
     cur.execute("create index if not exists tracker_snapshots_generation on tracker_private.snapshots(imported_at)")
     cur.execute("create index if not exists tracker_sync_runs_completed on tracker_private.sync_runs(completed_at)")
 
+def write_sync_summary(*, sheets, jobs, applications, payload_bytes, database_bytes, changed, reused, elapsed):
+    """Append aggregate counts only, after the database transaction commits."""
+    path=os.getenv("GITHUB_STEP_SUMMARY")
+    if not path:return
+    try:
+        with open(path,"a",encoding="utf-8") as summary:
+            summary.write(f"""## PostgreSQL shadow import — verified
+
+| Check | Result |
+| --- | ---: |
+| Verified sheets | {sheets} |
+| Job keys | {jobs} |
+| Application keys | {applications} |
+| Changed / reused snapshots | {changed} / {reused} |
+| Source payload | {payload_bytes/1024**2:.1f} / {LIMIT/1024**2:.0f} MiB guard |
+| Database before import | {database_bytes/1024**2:.1f} / 300 MiB guard |
+| Import duration | {elapsed:.1f} s |
+
+The transaction committed and snapshot validation passed. This is not employer posting time.
+""")
+    except OSError:
+        print("Could not write optional workflow summary",flush=True)
+
 def sync():
+    started=time.monotonic()
     print("Checking PostgreSQL connectivity...",flush=True)
     diagnose_connection()
     with connect() as probe:
@@ -223,7 +248,8 @@ def sync():
             if size>LIMIT:raise ValueError("Shadow payload exceeds storage guard")
             print("Source collected; starting transactional import...",flush=True)
             cur.execute("select pg_database_size(current_database())")
-            if cur.fetchone()[0]>300*1024*1024:raise ValueError("Database storage guard")
+            database_bytes=cur.fetchone()[0]
+            if database_bytes>300*1024*1024:raise ValueError("Database storage guard")
             ensure_query_indexes(cur)
             changed,reused=write_incremental_snapshots(cur,snapshots)
             upsert_jobs(cur,((company,key,row) for (company,key),row in jobs.items()))
@@ -241,6 +267,9 @@ def sync():
             cur.execute("insert into tracker_private.sync_runs(sheet_count,job_count,application_count,payload_bytes) values(%s,%s,%s,%s)",(len(snapshots),len(jobs),len(apps),size))
             cur.execute("delete from tracker_private.sessions where expires_at<=now()")
             cur.execute("delete from tracker_private.sync_runs where completed_at<now()-interval '90 days'")
+    write_sync_summary(sheets=len(snapshots),jobs=len(jobs),applications=len(apps),
+                       payload_bytes=size,database_bytes=database_bytes,changed=changed,reused=reused,
+                       elapsed=time.monotonic()-started)
     print(f"Validated snapshots: {len(snapshots)}; job keys: {len(jobs)}; application keys: {len(apps)}; payload bytes: {size}")
 
 if __name__=="__main__":
