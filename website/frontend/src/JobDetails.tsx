@@ -7,7 +7,7 @@ import {groupDetails,locationPreview} from './job-detail';
 
 type Row=Record<string,string>;
 const mobileQuery='(max-width: 1100px)';
-export default function JobDetails({account,row,score,listingUrl,onClose,actions,editing}:{row:Row,score:React.ReactNode,listingUrl:string,onClose:()=>void,actions:React.ReactNode,editing:boolean}){
+export default function JobDetails({account,row,score,listingUrl,onClose,actions,editing}:{account:string,row:Row,score:React.ReactNode,listingUrl:string,onClose:()=>void,actions:React.ReactNode,editing:boolean}){
  const [modal,setModal]=useState(()=>window.matchMedia(mobileQuery).matches);
  const pane=useRef<HTMLElement>(null), body=useRef<HTMLDivElement>(null), close=useRef<HTMLButtonElement>(null), closeFn=useRef(onClose);
  closeFn.current=onClose;
