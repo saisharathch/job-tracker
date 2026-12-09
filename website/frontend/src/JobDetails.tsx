@@ -16,10 +16,11 @@ export default function JobDetails({row,score,listingUrl,onClose,actions,editing
   return()=>mq.removeEventListener('change',change);
  },[]);
  useEffect(()=>{
+  if(!modal)return;
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
   close.current?.focus({preventScroll:true});
   return()=>{if(previous?.isConnected)previous.focus({preventScroll:true})};
- },[]);
+ },[modal]);
  useEffect(()=>{
   if(editing)return;
   const key=(e:KeyboardEvent)=>{
