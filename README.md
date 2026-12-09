@@ -27,7 +27,7 @@ flowchart TD
     G --> M["Application Tracker, Follow-ups and Analytics"]
 ```
 
-The workflow uses a serialized concurrency group to reduce simultaneous spreadsheet writes. It is scheduled every six hours in UTC, supports manual dispatch, and runs on changes to tracker code, tests, requirements or the workflow on main. Actual start times depend on GitHub Actions.
+The workflow uses a serialized concurrency group to reduce simultaneous spreadsheet writes. Direct ATS collection is scheduled every three hours in UTC, with indexed discovery on alternating runs (every six hours). It supports manual dispatch, and runs on changes to tracker code, tests, requirements or the workflow on main. Actual start times depend on GitHub Actions.
 
 ## Implemented features
 
@@ -153,7 +153,7 @@ Preview does not require Google Sheets credentials. Full scheduled execution doe
 
 | Setting | Current configuration |
 | --- | --- |
-| Scheduled collection | Every six hours (UTC cron: 0 */6 * * *) |
+| Scheduled collection | Direct ATS every three hours (minute 17 UTC); indexed discovery every six hours |
 | Workflow timeout | 30 minutes |
 | Tavily allowance | 600 reserved search requests per UTC month, shared across indexed discovery and recruiter search |
 | Official-page verification | Up to 12 selected jobs, 2 per host and 24 HTTP requests per run |
@@ -329,3 +329,11 @@ Browse jobs → Advanced filters supports minimum and maximum advertised USD/$ p
 - After a fully successful collection, the same Actions run invokes the existing optional PostgreSQL import as a dependent job. Manual shadow sync remains available. If the database secret is unset, the import is intentionally skipped; a failed import is reported separately from collection and normal expired/invalidated snapshots fall back to Sheets.
 - Clicking **Reload** reads the authoritative Google Sheets data directly, bypassing the browser cache, Render cache, PostgreSQL mirror and Cloudflare edge. Ordinary navigation retains fast cached/mirror reads. Reload does not initiate scraping of employer websites or guarantee a newer employer posting.
 - Verify a successful collection and its dependent mirror job in the Actions run. After collection, test Reload in Browse Jobs and Top Matches. No new recurring jobs, credentials, paid services or database migrations are needed.
+
+
+## Phase 40 — Smooth automatic data refresh
+
+- Automatic refresh uses the normal optimized read path, including newly completed mirror generations. Only manual **Reload** forces Google Sheets. A normal Render cache hit may lag by up to its existing 60-second TTL.
+- While signed in and visible, the current view refreshes at most once per minute automatically (focus, visibility, reconnect and timer events share a cooldown). Edits, saving and drag operations defer automatic refresh. Generation changes can trigger an additional refresh.
+- Refreshing the same request keeps its last successful results in memory for up to 15 minutes within the same UTC date. Other accounts or filter/page keys cannot reuse that response. A failed refresh shows a concise retry message and disables record-changing controls until fresh data arrives. No private persistence or extra hosting is added.
+- Validate by leaving Browse Jobs open during a scheduled sync, switching tabs and returning, and using Reload. The current rows should stay visible during a same-page refresh. In DevTools, ordinary reads have no `refresh=true` parameter; manual Reload does. Disconnect temporarily and confirm recovery without losing the current results on a short interruption. No employer posting frequency or live source coverage is guaranteed.

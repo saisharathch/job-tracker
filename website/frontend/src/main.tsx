@@ -20,6 +20,7 @@ import {SavedSearches,ProductivityPanel,CsvExport} from './Productivity';
 import type {SearchSettings} from './productivity';
 import {addDays,utcToday,type ActionFilter} from './application-planner';
 import {PageRequests} from './page-cache';
+import {RefreshState,newerSnapshot} from './refresh-state';
 import SalaryRangeFilters from './SalaryRangeFilters';
 import {browseJobsPath,defaultAdvancedFilters,activeAdvancedCount,type AdvancedFilters} from './job-search';
 
@@ -51,7 +52,7 @@ function App(){
  useEffect(()=>{if(compared.length<2)setCompareOpen(false)},[compared.length]);
  const [lastBrowseFacets,setLastBrowseFacets]=useState<Data['facets']>(undefined);
  const [syncInfo,setSyncInfo]=useState<SyncInfo|null>(null);
- const snapshot=syncInfo?.lastSnapshotAt??null;
+ const snapshot=syncInfo?.state==='current'||syncInfo?.state==='aging'?syncInfo.lastSnapshotAt:null;
  useEffect(()=>{
    setSyncInfo(null);
    if(!token)return;
@@ -70,28 +71,34 @@ function App(){
    void refresh();
    const timer=window.setInterval(refresh,300000);
    window.addEventListener('focus',refresh);
-   return()=>{stopped=true;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh)};
+   document.addEventListener('visibilitychange',refresh);
+   return()=>{stopped=true;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)};
  },[token]);
  const login=useRef<HTMLDivElement>(null);
  const editBase=useRef<Row|null>(null);
- function openEdit(row:Row){editBase.current={...row};setEdit({...row});setError('')}
+ function openEdit(row:Row){if(!data||loadedKey!==pathFor(view))return;editBase.current={...row};setEdit({...row});setError('')}
  const pagesCache=useRef(new PageRequests<Data>());
  const forceReload=useRef(false);
- const observedSnapshot=useRef<string|null>(null);
+ const observedSnapshot=useRef<{account:string;stamp:string|null}>({account:'',stamp:null});
+ const refreshState=useRef(new RefreshState<Data>());
  const [debouncedQuery,setDebouncedQuery]=useState('');
  useEffect(()=>{if(query===debouncedQuery)return;const timer=window.setTimeout(()=>{setDebouncedQuery(query);if(view==='jobs')setPage(0)},250);return()=>window.clearTimeout(timer)},[query,debouncedQuery,view]);
  const pathFor=(v:string)=>v==='jobs'?browseJobsPath(page,debouncedQuery,company,location,status,sort,advanced):v==='saved'?'/api/jobs?saved=true':'/api/views/'+(['board','planner','dashboard'].includes(v)?'applications':v);
  const cacheable=(v:string)=>!['saved','applications','board','planner','dashboard'].includes(v);
- function clearPages(){pagesCache.current.clear();setLastBrowseFacets(undefined)}
+ function clearPages(){pagesCache.current.clear();refreshState.current.clear();setLastBrowseFacets(undefined)}
  function cachedPage(v:string){return cacheable(v)?pagesCache.current.fresh(pathFor(v))?.data||null:null}
  useEffect(()=>{
-  if(!token){observedSnapshot.current=null;return}
-  if(!snapshot||saving||edit||dragged)return;
-  if(observedSnapshot.current&&observedSnapshot.current!==snapshot){
-   clearPages();forceReload.current=true;setRevision(v=>v+1);
+  if(observedSnapshot.current.account!==token)observedSnapshot.current={account:token,stamp:null};
+  if(!token||!snapshot||saving||edit||dragged||loading)return;
+  const previous=observedSnapshot.current.stamp;
+  if(previous&&!newerSnapshot(previous,snapshot))return;
+  observedSnapshot.current.stamp=snapshot;
+  if(previous){
+   // A new complete generation is already available on the normal read path.
+   // Do not turn background refresh into an authoritative Sheets reload.
+   pagesCache.current.clear();setRevision(v=>v+1);
   }
-  observedSnapshot.current=snapshot;
- },[token,snapshot,saving,edit,dragged]);
+ },[token,snapshot,saving,edit,dragged,loading]);
 
  useEffect(()=>{localStorage.setItem('jt-theme',dark?'dark':'light')},[dark]);
  const [startupAttempt,setStartupAttempt]=useState(0),[startupError,setStartupError]=useState(''),[startupRevision,setStartupRevision]=useState(0);
@@ -125,17 +132,18 @@ function App(){
   const key=pathFor(view),cache=pagesCache.current,epoch=cache.epoch;
   const force=forceReload.current;forceReload.current=false;
   const allowed=cacheable(view);
-  const previous=allowed?cache.peek(key)?.data||null:null;
+  const previous=(allowed?cache.peek(key)?.data:undefined)??refreshState.current.previous(token,key)??null;
   const fresh=allowed&&!force?cache.fresh(key):undefined;
   setError('');
-  if(fresh){setData(fresh.data);setLoadedKey(key);setLoading(false);return}
+  if(fresh){refreshState.current.remember(token,key,fresh.data,fresh.at);setData(fresh.data);setLoadedKey(key);setLoading(false);return}
+  refreshState.current.attempt(token,key);
   setLoading(true);setLoadedKey('');setData(previous);
   // Only explicit reload bypasses both cache layers; regular navigation shares
   // pending GETs, allowing fast back-and-forth without duplicate requests.
   const url=force?key+(key.includes('?')?'&':'?')+'refresh=true':key;
   cache.request(key,signal=>api(url,{},signal),allowed,force).then(d=>{
-   if(active&&epoch===cache.epoch){setData(d);setLoadedKey(key);setDetail(old=>old?.job_key?(d.rows.find(r=>r.job_key===old.job_key&&r.company===old.company)||null):old)}
-  }).catch(e=>{if(active&&epoch===cache.epoch)setError(e instanceof Error?e.message:'Request failed')})
+   if(active&&epoch===cache.epoch){refreshState.current.remember(token,key,d);setData(d);setLoadedKey(key);setDetail(old=>old?.job_key?(d.rows.find(r=>r.job_key===old.job_key&&r.company===old.company)||null):old)}
+  }).catch(e=>{if(active&&epoch===cache.epoch)setError(previous?'Could not refresh. Showing the last loaded results. Reload to try again.':e instanceof Error?e.message:'Request failed')})
   .finally(()=>{if(active&&epoch===cache.epoch)setLoading(false)});
   return()=>{active=false};
  },[token,view,revision,view==='jobs'?pathFor(view):'']);
@@ -143,7 +151,10 @@ function App(){
  useEffect(()=>{
   if(!token||saving||edit||loading||dragged)return;
   const refresh=()=>{
-   if(document.visibilityState==='visible'&&(!cacheable(view)||!pagesCache.current.fresh(pathFor(view))))setRevision(v=>v+1);
+   const key=pathFor(view);
+   if(document.visibilityState==='visible'&&navigator.onLine!==false&&(!cacheable(view)||!pagesCache.current.fresh(key))&&refreshState.current.due(token,key)){
+    refreshState.current.attempt(token,key);setRevision(v=>v+1);
+   }
   };
   const timer=window.setInterval(refresh,60000);
   document.addEventListener('visibilitychange',refresh);
@@ -187,11 +198,12 @@ function App(){
   setLoadedKey('');setData(nextData);setLoading(!nextData);setView(v);setDismissedSelection('');setPlannerMode('attention');setPlannerLimit(20);setQuery('');setDebouncedQuery('');setCompany('');setStatus('');setPage(0);setEdit(null);setDetail(null);setLocation('');setSort('default');setAdvanced(defaultAdvancedFilters);setReportFilters(emptyReportFilters);setNotice('');
  }
  async function save(){if(!edit)return;setSaving(true);setError('');try{const original=editBase.current;const patch=Object.fromEntries(fields.filter(f=>(edit[f]||'')!==(original?.[f]||'')).map(f=>[f,edit[f]||'']));if(!Object.keys(patch).length){setEdit(null);return}await api('/api/applications',{method:'PATCH',body:JSON.stringify({job_key:edit.job_key,fields:patch,expected_fields:Object.fromEntries(Object.keys(patch).map(f=>[f,original?.[f]||'']))})});clearPages();setData(d=>d?{...d,rows:d.rows.map(r=>r.job_key===edit.job_key?{...r,...patch}:r)}:d);setEdit(null);setRevision(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Save failed')}finally{setSaving(false)}}
- async function changeStatus(r:Row,next:string){if(saving||loading)return;setSaving(true);setError('');setNotice('');try{const result=await api('/api/jobs/status',{method:'PATCH',body:JSON.stringify({company:r.company,job_key:r.job_key,expected_status:r.tracking_status||'New',tracking_status:next})});clearPages();setDetail(null);setPage(0);setRevision(v=>v+1);setNotice(result.register_pending?'Saved to Sheets. Application register updates on the next scheduled sync.':'Status saved to Google Sheets.')}catch(e){setError(e instanceof Error?e.message:'Update failed')}finally{setSaving(false)}}
+ async function changeStatus(r:Row,next:string){if(saving||loading||!data||loadedKey!==pathFor(view))return;setSaving(true);setError('');setNotice('');try{const result=await api('/api/jobs/status',{method:'PATCH',body:JSON.stringify({company:r.company,job_key:r.job_key,expected_status:r.tracking_status||'New',tracking_status:next})});clearPages();setDetail(null);setPage(0);setRevision(v=>v+1);setNotice(result.register_pending?'Saved to Sheets. Application register updates on the next scheduled sync.':'Status saved to Google Sheets.')}catch(e){setError(e instanceof Error?e.message:'Update failed')}finally{setSaving(false)}}
  if(restoring||startupError)return <main className="signin"><section className="panel"><div className="brand">JT / Job Tracker</div><h1>{startupError?'Reconnect to Job Tracker':'Getting your workspace ready'}</h1>{startupError?<><p role="alert">{startupError}</p><button onClick={retryStartup}>Try again</button></>:<div role="status"><p>{startupAttempt>0?'Waiting for the server to wake up…':'Connecting securely…'} The free backend may need around a minute after inactivity. </p><progress aria-label="Connecting to Job Tracker"/><small>Keep this page open. Your jobs and application data remain private.</small></div>}</section></main>;
  if(!token)return <main className="signin"><section className="panel"><div className="brand">JT / Job Tracker</div><h1>Your next opportunity starts here.</h1><p>Private access to your job search and applications.</p><div ref={login}/>{error&&<><p role="alert" className="error">{error}</p><button onClick={retryStartup}>Try again</button></>}</section></main>;
  
  const canTrack=['jobs','saved'].includes(view);
+ const readReady=!!data&&loadedKey===pathFor(view);
  const mark=(r:Row)=><CompanyMark key={r.company||'JT'} company={r.company||''}/>;
  const score=(r:Row)=>{
   const fit=reportSkillFit(r);
@@ -246,7 +258,7 @@ function App(){
  {view==='analytics'&&data&&!loading&&<Suspense fallback={<div className="skeleton" aria-label="Loading analytics chart"/>}><AnalyticsSummary rows={filtered}/></Suspense>}
  {view==='planner'&&<ProductivityPanel key={token} account={token} rows={rows} ready={!!data&&!loading&&!error&&loadedKey===pathFor(view)}/>}
  </>}
- {loading&&data&&<small role="status">Refreshing records…</small>}{notice&&<p role="status" className="notice">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}{view==='dashboard'?<Suspense fallback={<div className="skeleton"/>}><CareerDashboard key={token} account={token} rows={rows} ready={exportReady} onNavigate={switchView} onEdit={openEdit}/></Suspense>:<div className={'contentlayout'+(displayedDetail?' hasdetail':'')+(split&&displayedDetail?' discovery-split':'')}><div className="results">{loading&&!data?<div aria-busy="true" aria-label="Loading tracker data">{[1,2,3,4].map(n=><div className="skeleton" key={n}/>)}</div>:view==='planner'?data?<ApplicationPlanner rows={rows} visible={filtered} onEdit={openEdit} disabled={saving||loading} mode={plannerMode} setMode={setPlannerMode} limit={plannerLimit} setLimit={setPlannerLimit}/>:<p className="empty">Application data unavailable. Reload to try again.</p>:view==='board'?<div className="board">{[...tracked,'Other'].map(stage=>{const lane=filtered.filter(r=>stage==='Other'?!tracked.includes(statusOf(r)):statusOf(r)===stage);return <section className="lane" data-stage={stage} key={stage} onDragOver={e=>{if(dragged&&stage!=='Other'&&!saving&&!loading)e.preventDefault()}} onDrop={e=>{e.preventDefault();if(dragged&&stage!=='Other'&&!loading&&!saving&&statusOf(dragged)!==stage)changeStatus(dragged,stage);setDragged(null)}}><h2>{stage} <span>{lane.length}</span></h2>{lane.map(r=><article key={r.job_key} draggable={!saving&&!loading} onDragStart={e=>{setDragged(r);e.dataTransfer.setData('text/plain',r.job_key)}} onDragEnd={()=>setDragged(null)}><div className="jobidentity">{mark(r)}<div><strong>{r.title}</strong><small><CompanyLink company={r.company} careersUrl={r.careers_url}/></small></div></div><p>{[r.interview_stage,r.next_interview_date,r.follow_up_date].filter(Boolean).join(' · ')}</p><button onClick={()=>openDetails(r)}>Details</button><select aria-label="Move application" disabled={saving||loading} value={statusOf(r)} onChange={e=>changeStatus(r,e.target.value)}>{!tracked.includes(statusOf(r))&&<option>{statusOf(r)}</option>}{tracked.map(t=><option key={t}>{t}</option>)}</select><button disabled={loading||saving} onClick={()=>openEdit(r)}>Edit notes</button></article>)}</section>})}</div>:!filtered.length?<div className="empty empty-state"><SearchX size={30} aria-hidden="true"/><strong>No matching records</strong><span>Try changing your search or filters.</span>{activeFilters&&<button onClick={clearFilters}>Clear filters</button>}</div>:<><div className="resulthead"><div><strong>{total.toLocaleString()} {discoveryViews.has(view)?'opportunities':'records'}</strong><small>{split?'Select a job to see its details':'Browse the results below'}</small></div><span className="resultpage">Page {page+1} of {pages}</span></div><div ref={listScroll} className={'cards '+layout}>{shownRows.map((r,i)=><JobCard key={(r.job_key||r.company||'row')+':'+i} row={r} active={sameJob(displayedDetail,r)} score={score(r)} status={statusOf(r)} listingUrl={safeUrl(r.job_url)} onSelect={()=>openDetails(r)} onCompare={comparisonEnabled&&comparisonId(r)?()=>toggleCompared(r):undefined} compared={isCompared(r)} compareDisabled={compared.length>=COMPARE_LIMIT&&!isCompared(r)} onSave={canTrack&&canStartTracking(r)?()=>changeStatus(r,r.tracking_status==='Interested'?'New':'Interested'):undefined} onApply={canTrack&&canStartTracking(r)?()=>changeStatus(r,'Applied'):undefined} onEdit={view==='applications'?()=>openEdit(r):undefined} disabled={saving||loading}/>)}</div></>}{!['board','planner'].includes(view)&&data&&<footer className="pagination"><button disabled={page===0||loading} onClick={()=>changePage(page-1)}><ChevronLeft size={17}/> Previous</button><span>Page {page+1} of {pages}</span><button disabled={page+1>=pages||loading} onClick={()=>changePage(page+1)}>Next <ChevronRight size={17}/></button></footer>}</div>{displayedDetail&&<JobDetails account={token} row={displayedDetail} score={score(displayedDetail)} listingUrl={safeUrl(displayedDetail.job_url)} onClose={closeDetails} editing={!!edit} actions={canTrack&&canStartTracking(displayedDetail)?<button disabled={saving||loading} onClick={()=>changeStatus(displayedDetail,'Applied')}>Mark as applied</button>:['applications','board','planner'].includes(view)?<button disabled={loading||saving} onClick={()=>openEdit(displayedDetail)}>Edit application</button>:null}/>}  </div>}</main>{edit&&<div className="overlay"><section className="panel" role="dialog" aria-modal="true" aria-label="Edit application"><h2>{edit.title}</h2>{fields.map(f=><label key={f}>{f.replaceAll('_',' ')}{f==='interview_stage'?<select value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}>{edit[f]&&!stages.includes(edit[f])&&<option>{edit[f]}</option>}{stages.map(s=><option key={s}>{s}</option>)}</select>:f==='application_notes'?<textarea maxLength={10000} value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}/>:<input type="date" value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}/>}</label>)}<div className="actions plannerquick"><button disabled={saving} onClick={()=>setEdit({...edit,follow_up_date:addDays(utcToday(),7)})}>Follow up in 7 days</button><button disabled={saving||!edit.follow_up_date} onClick={()=>setEdit({...edit,follow_up_date:''})}>Clear follow-up date</button></div><small>Date shortcuts update the draft only; save to confirm.</small>{error&&<p role="alert" className="error">{error}</p>}<div className="actions"><button disabled={saving} onClick={()=>setEdit(null)}>Cancel</button><button disabled={saving} onClick={save}>{saving?'Saving…':'Save changes'}</button></div></section></div>}</div>
+ {loading&&data&&<small role="status">Refreshing records…</small>}{notice&&<p role="status" className="notice">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}{view==='dashboard'?<Suspense fallback={<div className="skeleton"/>}><CareerDashboard key={token} account={token} rows={rows} ready={exportReady} onNavigate={switchView} onEdit={openEdit}/></Suspense>:<div className={'contentlayout'+(displayedDetail?' hasdetail':'')+(split&&displayedDetail?' discovery-split':'')}><div className="results">{loading&&!data?<div aria-busy="true" aria-label="Loading tracker data">{[1,2,3,4].map(n=><div className="skeleton" key={n}/>)}</div>:view==='planner'?data?<ApplicationPlanner rows={rows} visible={filtered} onEdit={openEdit} disabled={saving||loading||!readReady} mode={plannerMode} setMode={setPlannerMode} limit={plannerLimit} setLimit={setPlannerLimit}/>:<p className="empty">Application data unavailable. Reload to try again.</p>:view==='board'?<div className="board">{[...tracked,'Other'].map(stage=>{const lane=filtered.filter(r=>stage==='Other'?!tracked.includes(statusOf(r)):statusOf(r)===stage);return <section className="lane" data-stage={stage} key={stage} onDragOver={e=>{if(dragged&&stage!=='Other'&&!saving&&!loading)e.preventDefault()}} onDrop={e=>{e.preventDefault();if(dragged&&stage!=='Other'&&!loading&&!saving&&statusOf(dragged)!==stage)changeStatus(dragged,stage);setDragged(null)}}><h2>{stage} <span>{lane.length}</span></h2>{lane.map(r=><article key={r.job_key} draggable={!saving&&!loading&&readReady} onDragStart={e=>{setDragged(r);e.dataTransfer.setData('text/plain',r.job_key)}} onDragEnd={()=>setDragged(null)}><div className="jobidentity">{mark(r)}<div><strong>{r.title}</strong><small><CompanyLink company={r.company} careersUrl={r.careers_url}/></small></div></div><p>{[r.interview_stage,r.next_interview_date,r.follow_up_date].filter(Boolean).join(' · ')}</p><button onClick={()=>openDetails(r)}>Details</button><select aria-label="Move application" disabled={saving||loading||!readReady} value={statusOf(r)} onChange={e=>changeStatus(r,e.target.value)}>{!tracked.includes(statusOf(r))&&<option>{statusOf(r)}</option>}{tracked.map(t=><option key={t}>{t}</option>)}</select><button disabled={loading||saving||!readReady} onClick={()=>openEdit(r)}>Edit notes</button></article>)}</section>})}</div>:!filtered.length?<div className="empty empty-state"><SearchX size={30} aria-hidden="true"/><strong>No matching records</strong><span>Try changing your search or filters.</span>{activeFilters&&<button onClick={clearFilters}>Clear filters</button>}</div>:<><div className="resulthead"><div><strong>{total.toLocaleString()} {discoveryViews.has(view)?'opportunities':'records'}</strong><small>{split?'Select a job to see its details':'Browse the results below'}</small></div><span className="resultpage">Page {page+1} of {pages}</span></div><div ref={listScroll} className={'cards '+layout}>{shownRows.map((r,i)=><JobCard key={(r.job_key||r.company||'row')+':'+i} row={r} active={sameJob(displayedDetail,r)} score={score(r)} status={statusOf(r)} listingUrl={safeUrl(r.job_url)} onSelect={()=>openDetails(r)} onCompare={comparisonEnabled&&comparisonId(r)?()=>toggleCompared(r):undefined} compared={isCompared(r)} compareDisabled={compared.length>=COMPARE_LIMIT&&!isCompared(r)} onSave={canTrack&&canStartTracking(r)?()=>changeStatus(r,r.tracking_status==='Interested'?'New':'Interested'):undefined} onApply={canTrack&&canStartTracking(r)?()=>changeStatus(r,'Applied'):undefined} onEdit={view==='applications'?()=>openEdit(r):undefined} disabled={saving||loading||!readReady}/>)}</div></>}{!['board','planner'].includes(view)&&data&&<footer className="pagination"><button disabled={page===0||loading} onClick={()=>changePage(page-1)}><ChevronLeft size={17}/> Previous</button><span>Page {page+1} of {pages}</span><button disabled={page+1>=pages||loading} onClick={()=>changePage(page+1)}>Next <ChevronRight size={17}/></button></footer>}</div>{displayedDetail&&<JobDetails account={token} row={displayedDetail} score={score(displayedDetail)} listingUrl={safeUrl(displayedDetail.job_url)} onClose={closeDetails} editing={!!edit} actions={canTrack&&canStartTracking(displayedDetail)?<button disabled={saving||loading||!readReady} onClick={()=>changeStatus(displayedDetail,'Applied')}>Mark as applied</button>:['applications','board','planner'].includes(view)?<button disabled={loading||saving||!readReady} onClick={()=>openEdit(displayedDetail)}>Edit application</button>:null}/>}  </div>}</main>{edit&&<div className="overlay"><section className="panel" role="dialog" aria-modal="true" aria-label="Edit application"><h2>{edit.title}</h2>{fields.map(f=><label key={f}>{f.replaceAll('_',' ')}{f==='interview_stage'?<select value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}>{edit[f]&&!stages.includes(edit[f])&&<option>{edit[f]}</option>}{stages.map(s=><option key={s}>{s}</option>)}</select>:f==='application_notes'?<textarea maxLength={10000} value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}/>:<input type="date" value={edit[f]||''} onChange={e=>setEdit({...edit,[f]:e.target.value})}/>}</label>)}<div className="actions plannerquick"><button disabled={saving} onClick={()=>setEdit({...edit,follow_up_date:addDays(utcToday(),7)})}>Follow up in 7 days</button><button disabled={saving||!edit.follow_up_date} onClick={()=>setEdit({...edit,follow_up_date:''})}>Clear follow-up date</button></div><small>Date shortcuts update the draft only; save to confirm.</small>{error&&<p role="alert" className="error">{error}</p>}<div className="actions"><button disabled={saving} onClick={()=>setEdit(null)}>Cancel</button><button disabled={saving} onClick={save}>{saving?'Saving…':'Save changes'}</button></div></section></div>}</div>
 }
 createRoot(document.getElementById('root')!).render(<App/>);
 
