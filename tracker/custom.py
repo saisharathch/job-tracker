@@ -107,7 +107,7 @@ def to_job(p, page_url, company):
     loc, remote = _location(p)
     ident = p.get("identifier")
     jid = str(ident.get("value") if isinstance(ident, dict) else ident or "") \
-        or hashlib.sha1((p.get("url") or page_url).encode()).hexdigest()[:12]
+        or hashlib.sha1((p.get("url") or page_url).encode(), usedforsecurity=False).hexdigest()[:12]
     host = urlparse(page_url).netloc
     return Job("custom", host, company, jid, title, loc, "", _salary(p, desc),
                str(p.get("datePosted") or "")[:10], p.get("url") or page_url, desc, remote, p.get("employmentType"))
