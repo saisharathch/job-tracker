@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import time
+from tracker.snapshot_reads import edge_matches
 from tracker import sheet, application_management as am
 
 LIMIT=200*1024*1024
@@ -230,6 +231,26 @@ The transaction committed and snapshot validation passed. This is not employer p
     except OSError:
         print("Could not write optional workflow summary",flush=True)
 
+EDGE_MATCHES_LIMIT=256*1024
+
+def publish_edge_matches(cur,snapshots):
+    """Optional singleton, updated in the same transaction as the generation."""
+    from psycopg.types.json import Jsonb
+    cur.execute("select to_regclass('tracker_private.edge_matches')")
+    if cur.fetchone()[0] is None:
+        return
+    # Use PostgreSQL's transaction date, matching the generation timestamp.
+    cur.execute("select (now() at time zone 'UTC')::date")
+    today=cur.fetchone()[0]
+    payload=edge_matches(snapshots,today)
+    if payload is None or len(json.dumps(payload,ensure_ascii=False).encode())>EDGE_MATCHES_LIMIT:
+        cur.execute("delete from tracker_private.edge_matches")
+        return
+    cur.execute("""insert into tracker_private.edge_matches(singleton,completed_at,utc_day,payload)
+        values(true,now(),%s,%s) on conflict(singleton) do update set
+        completed_at=excluded.completed_at,utc_day=excluded.utc_day,payload=excluded.payload""",
+        (today,Jsonb(payload)))
+
 def sync():
     started=time.monotonic()
     print("Checking PostgreSQL connectivity...",flush=True)
@@ -265,6 +286,12 @@ def sync():
                 changed,reused=len(snapshots),0
             print(f"Snapshot payloads written: {changed}; reused: {reused}",flush=True)
             cur.execute("insert into tracker_private.sync_runs(sheet_count,job_count,application_count,payload_bytes) values(%s,%s,%s,%s)",(len(snapshots),len(jobs),len(apps),size))
+            # Optional edge publication must not break the authoritative import.
+            try:
+                with conn.transaction():
+                    publish_edge_matches(cur,snapshots)
+            except Exception:
+                print("Optional edge snapshot publication unavailable",flush=True)
             cur.execute("delete from tracker_private.sessions where expires_at<=now()")
             cur.execute("delete from tracker_private.sync_runs where completed_at<now()-interval '90 days'")
     write_sync_summary(sheets=len(snapshots),jobs=len(jobs),applications=len(apps),
