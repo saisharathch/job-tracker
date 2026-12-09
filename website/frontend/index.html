@@ -1,1 +1,23 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Job Tracker</title><script src="https://accounts.google.com/gsi/client" async defer></script></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Job Tracker</title>
+  <style>
+    body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f4f6f8;color:#17252b}
+    .initial-shell{box-sizing:border-box;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:16px}
+    .initial-panel{box-sizing:border-box;width:min(100%,480px);background:#fff;border:1px solid #dfe6e9;border-radius:14px;padding:clamp(20px,5vw,40px)}
+    .initial-panel strong{font-size:20px;color:#176c60}
+    .initial-panel h1{font-size:clamp(23px,5vw,32px)}
+    .initial-panel p{line-height:1.5}
+    .initial-panel progress{width:100%;accent-color:#176c60}
+  </style>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div id="root"><main class="initial-shell"><section class="initial-panel" role="status"><strong>JT / Job Tracker</strong><h1>Getting your workspace ready</h1><p>Connecting securely. The free server may need a minute to wake up.</p><progress aria-label="Connecting to Job Tracker"></progress><noscript>JavaScript is required to sign in.</noscript></section></main></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
