@@ -372,3 +372,16 @@ Greenhouse, Ashby and Lever now retain usable records from partial responses whi
 The existing verification stage batches company-sheet reads in groups of six instead of reading each company individually. It skips ambiguous requisition keys, re-resolves selected jobs by identity against the current company sheet before writing, and defers changed records rather than applying old evidence. Only changed scraper-owned cells are written; no-op verification avoids job-sheet writes. An updated official URL is eligible for a fresh check without waiting for the previous URL's cooldown.
 
 The website layout, verification request caps, collection schedules, free hosting and required secrets are unchanged. See `tracker/DISCOVERY_QUALITY.md` for the safeguards and test command.
+
+
+## Phases 54–60 — Final background optimization cycle
+
+- **54 — Expiry accuracy:** a matching official structured posting must corroborate the employer before an explicit expiry can close it. Parse full timezone-aware deadlines; reject malformed dates and conflicting URLs. Access errors, redirects, 404/410 and missing structured evidence do not prove a requisition closed.
+- **55 — Employer coverage:** extend the existing Greenhouse expansion queue from 59 to 68 candidates using the existing catalog, excluding already-onboarded first-wave candidates from the additional pool. Keep the three-attempt-per-run and 85-company caps and employer metadata/complete-board verification. Candidates are not enabled until validated; no guarantee of new live coverage.
+- **56 — Ranking:** equal scores prefer broader matched core-skill evidence, then recency and stable identity; recognize common software-engineer role labels and ignore invalid resume-year settings.
+- **57 — Sponsorship:** distinguish explicit statements from questions, conditional availability and uncertain wording; explicit negative evidence still takes precedence. Unknown does not mean ineligible or confirmed sponsorship.
+- **58 — Synchronization:** share bounded, identity-checked company-sheet reads across verification, Top Matches and Daily Job Digest. Validate returned sheet identities during database snapshot collection before publication.
+- **59 — Recovery:** retry transient transport failures only for repeatable Sheets operations with bounded backoff. Preserve the existing schedules and do not replay ambiguous append/create operations or unsafe batch writes.
+- **60 — Report safety:** reject malformed or credential-bearing listing URLs from generated ranked reports, recheck digest URL/company identity, and fail the report quality gate if an invalid link survives publication. Missing salary/employment remain warnings.
+
+No paid service, secret, extra collection schedule, new database schema or UI controls. The existing offline regression and quality gate validate the changes. Live employer coverage and production timings can only be measured after successful collection and synchronization.

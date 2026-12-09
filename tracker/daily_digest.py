@@ -2,6 +2,7 @@
 from datetime import datetime,timezone,timedelta
 from zoneinfo import ZoneInfo
 from . import sheet,top_matches,posting_freshness,eligibility
+from .listing_urls import safe_listing
 HEADERS=["digest_date","priority","match_score","company","title","posted_date","first_discovered","verification_status","location","experience","sponsorship","matched_skills","skills_to_review","job_url","job_key"]
 def build(ranked,sources,now):
     tz=ZoneInfo("America/Chicago")
@@ -12,6 +13,7 @@ def build(ranked,sources,now):
         key=job.get("job_key")
         row=sources.get(key)
         if not row or key in seen or not posting_freshness.available(row,now.date()) or eligibility.stored_reason(row): continue
+        if not safe_listing(row.get("job_url")) or row.get("job_url")!=job.get("job_url") or row.get("company")!=job.get("company"): continue
         if row.get("sponsorship")=="Not available": continue
         try:
             stamp=datetime.fromisoformat(row.get("first_seen","").replace("Z","+00:00"))
@@ -32,10 +34,8 @@ def run():
     ranked=[dict(zip(vals[0],r)) for r in vals[1:] if r]
     sources={}
     # Read only employers represented in the ranked view.
-    for company in sorted({r.get("company") for r in ranked if r.get("company")}):
-        if company not in tabs: continue
-        vals=tabs[company].get_all_values()
-        if not vals or not sheet.company_headers(vals[0]): continue
+    names=sorted({r.get("company") for r in ranked if r.get("company")})
+    for company,vals in sheet.company_values(sh,tabs,names):
         for raw in vals[1:]:
             r=dict(zip(vals[0],raw))
             if r.get("job_key"): sources[r["job_key"]]=r
@@ -49,3 +49,4 @@ def run():
     home.update([[f'=HYPERLINK("#gid={ws.id}","Daily Job Digest")']],"K2",value_input_option="USER_ENTERED")
     print(f"Daily digest: {len(rows)} newly discovered eligible jobs; {sum(r[1]=='High match' for r in rows)} high matches",flush=True)
 if __name__=="__main__": run()
+

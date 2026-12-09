@@ -2,19 +2,11 @@
 from collections import Counter
 from datetime import datetime, timezone
 import os
-from urllib.parse import urlsplit
+from .listing_urls import safe_listing
 
 from . import sheet, top_matches, daily_digest, posting_freshness
 
 REPORTS = {"Top Matches": top_matches.HEADERS, "Daily Job Digest": daily_digest.HEADERS}
-
-
-def safe_listing(value):
-    try:
-        url = urlsplit(value)
-        return url.scheme in ("http", "https") and bool(url.hostname) and not url.username and not url.password
-    except (ValueError, TypeError):
-        return False
 
 
 def audit(values, headers, today):
@@ -56,7 +48,7 @@ def report(sh, today):
              "| --- |" + " --- |" * len(fields)]
     for name, count in results.items():
         lines.append("| " + name + " | " + " | ".join(str(count[field]) for field in fields) + " |")
-    lines += ["", "Missing salary/employment and invalid listing links are evidence warnings, not proof of source failure.",
+    lines += ["", "Missing salary/employment is an evidence warning; invalid listing links block report publication.",
               "A zero-row report is allowed; quality checks do not establish complete employer coverage."]
     summary = "\n".join(lines) + "\n"
     print(summary)
@@ -64,7 +56,7 @@ def report(sh, today):
         with open(path, "a", encoding="utf-8") as out:
             out.write(summary)
     # Reject structurally invalid published reports; never mutate Sheets to fix them.
-    critical = ("schema_errors", "missing_keys", "duplicates", "invalid_dates", "missing_identity")
+    critical = ("schema_errors", "missing_keys", "duplicates", "invalid_dates", "missing_identity", "invalid_links")
     return not any(count[field] for count in results.values() for field in critical)
 
 
@@ -79,3 +71,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

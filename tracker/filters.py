@@ -85,16 +85,28 @@ def no_sponsorship(text: str) -> str:
     """Return the matching sentence if the JD says sponsorship is not provided, else ''."""
     for sent in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
         m = NEG_SPONSOR.search(sent)
-        if m and CONTEXT.search(sent) and not EVENT_NOISE.search(sent):
+        if m and CONTEXT.search(sent) and not EVENT_NOISE.search(sent) and not sent.rstrip().endswith("?"):
             return sent.strip()
     return ""
 
 
+# A statement of possibility, eligibility, or a question is not a promise.
+POSITIVE_SPONSOR = re.compile(
+    r"\b(?:visa|immigration|employment visa|h-?1b)\s+sponsorship\s+(?:is\s+)?(?:available|offered|provided|supported)\b"
+    r"|\b(?:we|chewy)\s+(?:offer|provide|support)\s+(?:visa|immigration|employment visa)\s+sponsorship\b"
+    r"|\b(?:visa|immigration|employment visa|h-?1b)\s+sponsorship\s*[:–-]\s*(?:yes|available|provided|offered)\b", re.I)
+UNCERTAIN_SPONSOR = re.compile(
+    r"\b(?:may|might|could|possibly|potentially|whether|if|subject to|case.by.case|not guaranteed|not necessarily|"
+    r"not always|not all|depending on|at our discretion|eligibility for)\b", re.I)
+
 def sponsorship_status(text):
     if no_sponsorship(text):
         return "Not available"
-    if re.search(r"\b(?:visa|immigration|employment visa|h-?1b)\s+sponsorship\s+(?:is\s+)?(?:available|offered|provided|supported)\b|\b(?:we|chewy)\s+(?:offer|provide|support)\s+(?:visa|immigration|employment visa)\s+sponsorship\b", text or "", re.I):
-        return "Available (stated)"
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if (POSITIVE_SPONSOR.search(sentence) and not UNCERTAIN_SPONSOR.search(sentence)
+                and not EVENT_NOISE.search(sentence) and not sentence.rstrip().endswith("?")
+                and not re.search(r"\b(?:not|never|no)\b",sentence,re.I)):
+            return "Available (stated)"
     return "Not specified"
 
 
@@ -106,3 +118,4 @@ def confirmed_us(loc):
         if not FOREIGN.search(part) and (US_ABBR.search(part) or US_NAMES.search(part)):
             return True
     return False
+
