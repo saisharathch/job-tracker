@@ -31,6 +31,17 @@ class AdvancedSearchTests(unittest.TestCase):
     def ids(self,**kw):
         return [r["job_key"] for r in self.page(**kw)["rows"]]
 
+    def test_salary_and_employment_evidence(self):
+        self.rows[0]["salary"]="$120,000–$150,000"
+        self.rows[0]["title"]="Software Engineer (Full-time)"
+        self.rows[1]["salary"]="Not specified"
+        self.rows[1]["title"]="Software Engineer (Contract)"
+        self.index=server.JobPageIndex({"rows":self.rows})
+        self.assertEqual(self.ids(salary_only=True),["a"])
+        self.assertEqual(self.ids(employment="contract"),["b"])
+        self.assertEqual(self.ids(employment="full-time",salary_only=True),["a"])
+        self.assertEqual(self.ids(employment="unknown"),["c","d","e","f"])
+
     def test_multi_word_search_and_normalized_cache(self):
         self.assertEqual(self.ids(q="engineer python"),["a","c","d","e","f"])
         self.assertEqual(self.ids(q="PYTHON  Engineer"),["a","c","d","e","f"])
@@ -79,3 +90,4 @@ class AdvancedSearchTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

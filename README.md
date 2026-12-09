@@ -4,9 +4,9 @@ A Python-based, scheduled job-search platform for US software engineering opport
 
 [![Company boards workflow](https://github.com/saisharathch/job-tracker/actions/workflows/ats.yml/badge.svg)](https://github.com/saisharathch/job-tracker/actions/workflows/ats.yml)
 
-**Stack:** Python 3.12 · GitHub Actions · Google Sheets API · Playwright · Official ATS APIs · Tavily
+**Stack:** Python 3.12 · React/TypeScript · GitHub Actions · Google Sheets API · Playwright · Official ATS APIs · Tavily · Cloudflare Pages/Workers · Render · PostgreSQL
 
-Originally a Chewy-only pilot, this project now supports multiple employers and incremental company expansion. The spreadsheet is the current user interface; a standalone web application is a future enhancement.
+Originally a Chewy-only pilot, this project now supports multiple employers and incremental company expansion. Google Sheets remains the authoritative store; the private responsive React workspace is hosted on Cloudflare Pages, with a Render API and optional PostgreSQL/Cloudflare Worker read path.
 
 ## Architecture
 
@@ -290,3 +290,23 @@ After merge, open the deployed website and verify the planner on desktop and mob
 - Existing free hosting, permissions, database schema, caching and job collection schedules are unchanged. No new dependency or recurring request.
 
 After merge, save a filtered job search, change filters and reapply the preset; reload and confirm persistence. Set a weekly goal, check dated applications against the UTC week and export matching applications with and without notes. Confirm the CSV opens correctly for commas, quotes and multiline text. Verify the controls at desktop and mobile widths.
+
+
+## Career workspace enhancements (Phases 25–34)
+
+The private website is available at [Job Tracker](https://job-tracker-ekl.pages.dev/). Sign in with an authorized account. The following features use the existing services and require no new paid subscriptions.
+
+| Phase | Capability |
+| --- | --- |
+| 25 | Recent job insights, explicit closure filtering, and last-observed evidence. Saved and historical records remain intact. |
+| 26 | Career dashboard with application activity, due follow-ups, weekly goals and shortcuts. |
+| 27 | Per-job application preparation checklist, stored locally. |
+| 28 | Stored resume fit, matched skills and skills to review; no new AI service or resume upload. |
+| 29 | Salary-information and explicit employment-type filters before pagination. Missing metadata remains unknown. |
+| 30 | Browser-local recruiter contacts and editable outreach drafts (never auto-sent). |
+| 31 | Recorded application activity and calendar-file export for scheduled interviews and follow-ups. |
+| 32 | In-app Top Matches alerts by posted date and score; no background push or email. |
+| 33 | [Unpacked Chromium extension](website/browser-extension/README.md) and manually imported external job leads. |
+| 34 | Installable web app with a generic offline screen; private data is not cached by the service worker. |
+
+See [career workspace usage and verification](website/CAREER_WORKSPACE.md) for setup, limitations and expected behavior.

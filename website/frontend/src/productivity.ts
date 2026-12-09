@@ -15,7 +15,7 @@ export function normalizeSearch(value:unknown):SearchSettings{
  return {query:str(s.query),company:str(s.company),location:str(s.location),status:str(s.status),
   sort:['default','recent','score','company','recommended'].includes(sort)?sort:'default',
   advanced:{role:str(a.role,100),skill:str(a.skill,100),sponsorship:str(a.sponsorship,100),remoteOnly:a.remoteOnly===true,
-   maxAgeDays:choice(a.maxAgeDays,[0,1,7,14,30]),minMatch:choice(a.minMatch,[0,50,70,80,90,100])}};
+   maxAgeDays:choice(a.maxAgeDays,[0,1,7,14,30]),minMatch:choice(a.minMatch,[0,50,70,80,90,100]),...(a.salaryOnly===true?{salaryOnly:true}:{}),...(['full-time','part-time','contract','internship','unknown'].includes(str(a.employment))?{employment:str(a.employment)}:{})}};
 }
 export function normalizeGoal(value:unknown):number|null{
  return typeof value==='number'&&Number.isInteger(value)&&value>=1&&value<=500?value:null;
@@ -93,3 +93,4 @@ export function csvCell(value:unknown):string{
 export function rowsCsv(rows:ApplicationRow[],columns:string[]):string{
  return '\uFEFF'+[columns.map(csvCell).join(','),...rows.map(row=>columns.map(k=>csvCell(row[k])).join(','))].join('\r\n')+'\r\n';
 }
+

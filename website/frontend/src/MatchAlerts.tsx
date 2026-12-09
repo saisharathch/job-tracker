@@ -1,0 +1,8 @@
+import React,{useState} from 'react';
+import {newMatchRows,readLocal,writeLocal} from './career-tools';
+import {utcToday,addDays,dateValue} from './application-planner';
+export default function MatchAlerts({account,rows,ready}:{account:string;rows:Record<string,string>[];ready:boolean}){
+ const today=utcToday(),[min,setMin]=useState(()=>{const v=readLocal(account,'alert-score',80);return [70,80,90,95].includes(v)?v:80}),[since,setSince]=useState(()=>{const v=readLocal(account,'alert-since',addDays(today,-1));return typeof v==='string'&&dateValue(v)!==null&&v<=today?v:addDays(today,-1)}),[message,setMessage]=useState('');
+ const matches=newMatchRows(rows,since,today,min);
+ return <section className="career-panel match-alerts"><details><summary>New-match alerts {ready?'· '+matches.length+' since '+since:''}</summary><p>In-app alerts from the current Top Matches report, based on employer posting date. No email or background push; same-day jobs remain visible.</p><div className="actions"><label>Minimum match score<select value={min} onChange={e=>{const v=Number(e.target.value);try{writeLocal(account,'alert-score',v);setMin(v)}catch{setMessage('Could not save preference.')}}}>{[70,80,90,95].map(n=><option key={n}>{n}</option>)}</select></label><button disabled={!ready} onClick={()=>{try{writeLocal(account,'alert-since',today);setSince(today);setMessage('Review date updated.')}catch{setMessage('Could not save preference.')}}}>Mark reviewed today</button></div>{ready&&matches.slice(0,10).map(r=><div className="career-item" key={r.job_key}><strong>{r.title} · {r.company}</strong><small>{r.posted_date} · {r.match_score} match</small></div>)}{message&&<small role="status">{message}</small>}</details></section>
+}

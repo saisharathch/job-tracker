@@ -4,6 +4,7 @@ import CompanyMark from './CompanyMark';
 import CompanyLink from './CompanyLink';
 import {displayPostingDate,skillPreview,statusTone,type JobRow} from './workspace-ui';
 import {locationPreview} from './job-detail';
+import {freshness} from './job-freshness';
 import {verificationLabel} from './discovery-filters';
 
 type Props={row:JobRow;active:boolean;score:React.ReactNode;status:string;listingUrl:string;onSelect:()=>void;onSave?:()=>void;onApply?:()=>void;onEdit?:()=>void;onCompare?:()=>void;compared?:boolean;compareDisabled?:boolean;disabled:boolean};
@@ -12,7 +13,7 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
  const loc=row.location?locationPreview(row.location):null;
  const saved=row.tracking_status==='Interested';
  const date=displayPostingDate(row.posted_date);
- const verification=verificationLabel(row);
+ const verification=verificationLabel(row), evidence=freshness(row);
  return <article className={'job-card'+(active?' activejob':'')} aria-label={row.title||row.company||'Record'}>
   <div className="job-card-top">
    <CompanyMark company={row.company||''}/>
@@ -27,6 +28,7 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
    {status&&<span className="job-status" data-tone={statusTone(status)}><span aria-hidden="true"/>{status}</span>}
    {verification&&verification.toLowerCase()!==status.toLowerCase()&&<span className="job-verification">{verification}</span>}
    {date&&<span className="job-date"><CalendarDays size={13} aria-hidden="true"/>{date}</span>}
+   {row.job_key&&evidence.tone!=='neutral'&&<span className="job-status" data-tone={evidence.tone}>{evidence.label}</span>}
    {row.total_applications&&<span className="job-date">{row.total_applications} applications</span>}
   </div>
   {skills.visible.length>0&&<div className="job-skills" title={row.tech_stack}>{skills.visible.map(skill=><span key={skill}>{skill}</span>)}{skills.remaining>0&&<span>+{skills.remaining} more</span>}</div>}
@@ -39,3 +41,4 @@ export default function JobCard({row,active,score,status,listingUrl,onSelect,onS
   </div>}
  </article>
 }
+
