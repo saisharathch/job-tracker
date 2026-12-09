@@ -24,6 +24,7 @@ from google.oauth2 import id_token
 from tracker import sheet, posting_freshness, eligibility
 from tracker.skills import canonical, tokens
 from website.sync_health import RecentTraffic, mirror_status
+from tracker import snapshot_reads
 
 _traffic = RecentTraffic()
 
@@ -371,13 +372,8 @@ def get_view(view: str, response: Response, user=Depends(authorized), refresh:bo
                     values=None
                     source="sheets"
                 else:
-                    eligible={(r.get("company"),r.get("job_key")) for r in browse_rows(canonical,datetime.now(timezone.utc).date())}
-                    headers=values[0]
-                    if "company" not in headers or "job_key" not in headers:
-                        values=None
-                        source="sheets"
-                    else:
-                        values=[headers]+[row for row in values[1:] if (dict(zip(headers,row)).get("company"),dict(zip(headers,row)).get("job_key")) in eligible]
+                    values=snapshot_reads.match_values(values,canonical,datetime.now(timezone.utc).date())
+                    if values is None:source="sheets"
             if values is None:
                 with timed_stage("sheets"):
                     values=sheet.connect().worksheet(VIEWS[view]).get_all_values()
@@ -501,28 +497,13 @@ def mirror_company_rows():
                 and latest.sheet_count=(select count(*) from tracker_private.snapshots s where s.imported_at=latest.completed_at)
                 and (sheet_name='Companies' or headers=%s::jsonb)""",
                 (json.dumps(sheet.COMPANY_JOB_HEADERS),),many=True)
-        tabs={name:(headers,rows) for name,headers,rows in records}
-        if "Companies" not in tabs:return None
-        _,companies=tabs["Companies"]
-        names=list(dict.fromkeys(r[0].strip() for r in companies if r and r[0].strip() and (len(r)<5 or r[4].strip().upper()!="FALSE")))
-        if not names:return None
-        # The full generation count is validated above; companies without worksheets are skipped as in Sheets.
-        names=[n for n in names if n in tabs and tabs[n][0]==sheet.COMPANY_JOB_HEADERS]
-        return [(n,i,dict(zip(tabs[n][0],row))) for n in names for i,row in enumerate(tabs[n][1],2) if any(row)]
+        return snapshot_reads.canonical_rows({name:(headers,rows) for name,headers,rows in records})
     except Exception:
         return None
 
 @timed("filter")
 def browse_rows(rows,today,saved=False):
-    output=[]; seen=set()
-    for _,_,row in rows:
-        key=row.get("job_key")
-        if not key or key in seen:continue
-        if saved:
-            if row.get("tracking_status","").strip().casefold()!="interested":continue
-        elif eligibility.stored_reason(row) or row.get("sponsorship")=="Not available" or not posting_freshness.available(row,today):continue
-        seen.add(key);output.append(row)
-    return output
+    return snapshot_reads.browse_rows(rows,today,saved)
 
 def status_of(row):
     return row.get("tracking_status") or row.get("verification_status") or row.get("collection_status") or row.get("status") or ""
