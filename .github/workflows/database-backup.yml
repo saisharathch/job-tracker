@@ -10,9 +10,36 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Check backup configuration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          if [[ -z "$DATABASE_URL" ]]; then
+            echo "::error::DATABASE_URL is not configured in Actions secrets."
+            missing=1
+          fi
+          if [[ -z "$BACKUP_ENCRYPTION_KEY" ]]; then
+            echo "::error::BACKUP_ENCRYPTION_KEY is not configured in Actions secrets."
+            missing=1
+          elif [[ ! "$BACKUP_ENCRYPTION_KEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::BACKUP_ENCRYPTION_KEY must be 64 hexadecimal characters."
+            missing=1
+          fi
+          if [[ "$missing" == 1 ]]; then
+            echo 'Backup NOT created. Configure the missing or invalid secret; securely retain the recovery key outside GitHub.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Stream private schema into authenticated encryption
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -20,33 +47,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$DATABASE_URL" || -z "$BACKUP_ENCRYPTION_KEY" ]]; then
-            echo "::error::Configure DATABASE_URL and BACKUP_ENCRYPTION_KEY in Actions secrets."
-            exit 1
-          fi
-          if [[ ! "$BACKUP_ENCRYPTION_KEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
-            echo "::error::BACKUP_ENCRYPTION_KEY must be 64 hexadecimal characters generated securely."
-            exit 1
-          fi
+          source scripts/backup_archive.sh
           sudo apt-get update -qq
           sudo apt-get install -y -qq gnupg
           docker pull postgres:17
           mkdir -m 700 "$RUNNER_TEMP/tracker-backup"
           out="$RUNNER_TEMP/tracker-backup/tracker.dump.gpg"
-          # No plaintext dump on disk. Passwords travel via environment/stdin only.
+          # No plaintext dump on disk. Database URL and key never logged.
           export PGCONNECT_TIMEOUT=20
-          docker run --rm -e DATABASE_URL -e PGCONNECT_TIMEOUT postgres:17 \
-            sh -c 'exec pg_dump --dbname="$DATABASE_URL" --schema=tracker_private --exclude-table-data=tracker_private.sessions --format=custom --no-owner --no-privileges' \
-            2>"$RUNNER_TEMP/backup-db-error" | \
-            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-              --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 \
-              --output "$out" 3<<<"$BACKUP_ENCRYPTION_KEY"
-          test -s "$out"
-          # Authenticate/decrypt the entire ciphertext and parse the archive.
-          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --decrypt "$out" \
-            3<<<"$BACKUP_ENCRYPTION_KEY" | \
-            docker run --rm -i postgres:17 pg_restore --file=/dev/null \
-            >/dev/null 2>"$RUNNER_TEMP/backup-verify-error"
+          backup_encrypt "$out" docker run --rm -e DATABASE_URL -e PGCONNECT_TIMEOUT postgres:17 \
+            sh -c 'exec pg_dump --dbname="$DATABASE_URL" --schema=tracker_private --exclude-table-data=tracker_private.sessions --format=custom --no-owner --no-privileges'
+          # Verify the complete encrypted stream and parse the archive; no writes to production.
+          backup_decrypt_to "$out" docker run --rm -i postgres:17 pg_restore --file=/dev/null >/dev/null
           (cd "$RUNNER_TEMP/tracker-backup" && sha256sum tracker.dump.gpg > SHA256SUMS)
           echo "Encrypted backup created and archive parsed successfully."
       - name: Upload encrypted backup only
@@ -59,8 +71,15 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           compression-level: 0
+      - name: Summarize backup outcome
+        if: always()
+        run: |
+          if [[ "${{ job.status }}" == "success" ]]; then
+            echo 'Encrypted backup artifact uploaded; archive integrity and format checked. Production data was not restored.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No verified new backup is confirmed. Review the failed stage and rerun after resolving the issue.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Remove temporary files
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/tracker-backup"
-          rm -f "$RUNNER_TEMP/backup-db-error" "$RUNNER_TEMP/backup-verify-error"

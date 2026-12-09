@@ -385,3 +385,17 @@ The website layout, verification request caps, collection schedules, free hostin
 - **60 — Report safety:** reject malformed or credential-bearing listing URLs from generated ranked reports, recheck digest URL/company identity, and fail the report quality gate if an invalid link survives publication. Missing salary/employment remain warnings.
 
 No paid service, secret, extra collection schedule, new database schema or UI controls. The existing offline regression and quality gate validate the changes. Live employer coverage and production timings can only be measured after successful collection and synchronization.
+
+
+## Phase 61 — Backup readiness and recovery safeguards
+
+The encrypted backup workflow now identifies missing or malformed configuration before running any database commands. A missing secret is an explicit failure, not a successful backup. Production backups run only from main, and the production workflow and disposable PostgreSQL restore rehearsal use the same streaming encryption helpers. Partial dump streams cannot replace an existing archive; ciphertext and archive format must pass verification before upload. Diagnostics identify the failed stage without printing database errors that may contain credentials. No change to hosting, backup cadence or 30-day artifact retention.
+
+To enable production backups, configure repository Actions secrets:
+
+- `DATABASE_URL`: the existing authorized PostgreSQL connection URI (the mirror may already use it).
+- `BACKUP_ENCRYPTION_KEY`: a securely generated 64-character hexadecimal value. If no recovery key exists, generate one on your own device with `openssl rand -hex 32`. Store it in your password manager or other secure recovery location outside GitHub before adding it as an Actions secret. If an existing key protects prior archives, keep it; do not replace it casually. Never paste keys into chat, source code or logs.
+
+Then run **Encrypted tracker backup** manually on main and confirm that both the configuration step and encrypted artifact upload succeed. A successful backup verifies the archive format and ciphertext integrity, not an actual production restoration. The CI rehearsal restores only synthetic data and verifies session exclusion and row-level security; a real recovery requires a separately authorized plan.
+
+Offline tests: `bash scripts/test_backup_archive.sh` (GPG required); the existing CI also runs `bash scripts/rehearse_backup.sh` against a disposable PostgreSQL instance.
