@@ -490,3 +490,30 @@
 .workspace .report-filters .reset-quick{color:var(--muted)}
 .workspace .job-verification{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;line-height:1.4}
 @media(max-width:760px){.workspace .report-filters{padding:9px;gap:6px}.workspace .report-filters .quick-label{flex-basis:100%}.workspace .report-filters button,.workspace .quick-select{min-height:44px}.workspace .quick-select select{font-size:16px;min-height:42px}.workspace .report-filters button{white-space:normal;text-align:left}}
+
+/* Phase 24: compare up to three opportunities using stored evidence. */
+.workspace .compare-workspace{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px;margin:0 0 14px;min-width:0}
+.workspace .compare-tray,.workspace .compare-actions,.workspace .compare-label,.workspace .compare-chips{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.workspace .compare-chips{flex:1 1 180px}
+.workspace .compare-chips button{display:flex;align-items:center;gap:6px;border-radius:16px;min-width:0;max-width:245px;padding:5px 9px;font-size:12px;background:var(--surface-alt)}
+.workspace .compare-chips button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace .compare-chips svg{flex-shrink:0}
+.workspace .compare-open{border-color:var(--accent);color:var(--accent);font-weight:650}
+.workspace .compare-toggle[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.workspace .compare-hint{display:block;color:var(--muted);margin-top:7px;font-size:12px}
+.workspace .compare-content{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+.workspace .compare-content h2{font-size:20px;margin:0 0 4px}
+.workspace .compare-content p{font-size:13px;color:var(--muted);margin:0 0 12px}
+.workspace .compare-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;border:1px solid var(--border);border-radius:9px}
+.workspace .compare-scroll table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;min-width:540px;font-size:13px}
+.workspace .compare-scroll th,.workspace .compare-scroll td{text-align:left;vertical-align:top;padding:10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);overflow-wrap:anywhere;white-space:pre-wrap}
+.workspace .compare-scroll th:first-child{width:124px;background:var(--surface-alt);position:sticky;left:0;z-index:1}
+.workspace .compare-scroll th{font-weight:650}
+.workspace .compare-scroll td{background:var(--panel)}
+.workspace .compare-scroll td.compare-missing{color:var(--muted);font-style:italic}
+.workspace .compare-title{display:grid;gap:6px;min-width:0}
+.workspace .compare-title a{color:var(--accent);font-size:12px}
+.workspace .compare-title a svg{display:inline-block;vertical-align:middle}
+.workspace .compare-scroll tr:last-child>*{border-bottom:0}
+.workspace .compare-scroll tr>*:last-child{border-right:0}
+@media(max-width:760px){.workspace .compare-tray{align-items:flex-start}.workspace .compare-chips{flex-basis:100%}.workspace .compare-actions button,.workspace .compare-chips button{min-height:44px}.workspace .compare-scroll th:first-child{width:100px}.workspace .compare-scroll table{min-width:550px}.workspace .compare-scroll td,.workspace .compare-scroll th{padding:8px}}
