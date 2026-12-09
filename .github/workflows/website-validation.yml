@@ -7,6 +7,8 @@ on:
       - 'tracker/**'
       - 'render.yaml'
       - '.github/workflows/website-validation.yml'
+      - '.github/workflows/ats.yml'
+      - '.github/workflows/database-sync.yml'
   workflow_dispatch:
 permissions:
   contents: read
