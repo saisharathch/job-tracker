@@ -52,6 +52,8 @@ jobs:
             coverage report
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Test encrypted archive failure safeguards
+        run: bash scripts/test_backup_archive.sh
       - name: Rehearse encrypted backup restore (synthetic database only)
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -180,3 +182,4 @@ jobs:
             echo "| Browser/accessibility | $BROWSER |"
           } >> "$GITHUB_STEP_SUMMARY"
           test "$VALIDATION" = success && test "$QUALITY" = success && test "$BROWSER" = success
+
