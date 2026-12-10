@@ -107,6 +107,9 @@ def expired_at(value,now):
 def assess_page(row,html,now):
     p=matching_post(row,html)
     if not p: return "No matching structured description",{}, ""
+    return assess_post(row,p,now)
+
+def assess_post(row,p,now):
     raw=clean_html(p.get("description") or "")
     title=str(p.get("title") or "").strip()
     valid=p.get("validThrough")
@@ -141,6 +144,7 @@ def assess_page(row,html,now):
     if kind: patch["employment_type"]=kind
     return "Description verified; availability unconfirmed",patch,raw[:12000]
 def choose(rows,state,now):
+    from .posting_freshness import recent
     due=[]
     keys=Counter(row.get("job_key") for _,_,row in rows)
 
@@ -150,9 +154,13 @@ def choose(rows,state,now):
         if row.get("status") not in ("Active","Pending verification") or not sheet.needs_application(row): continue
         if not verification_url(row): continue
         old=state.get(row["job_key"],[])
-        if old and len(old)>=7 and old[1:3]==[name,row["job_url"]] and old[6]>now.isoformat() and old[4]!="Official listing unavailable": continue
+        retry_rendered=(name=="Walmart" and len(old)>=7 and old[4]=="No matching structured description"
+                        and recent(row.get("posted_date"),now.date()))
+        if old and len(old)>=7 and old[1:3]==[name,row["job_url"]] and old[6]>now.isoformat() and old[4]!="Official listing unavailable" and not retry_rendered: continue
         due.append((old[3] if old else "",name,n,row))
-    due.sort(key=lambda x:(x[0],x[3].get("status")!="Pending verification",x[1],x[3]["job_key"]))
+    # Recover current dated Walmart jobs first rather than spending all checks on old indexed candidates.
+    due.sort(key=lambda x:(0 if x[1]=="Walmart" and recent(x[3].get("posted_date"),now.date()) else 1,
+                           x[0],x[3].get("status")!="Pending verification",x[1],x[3]["job_key"]))
     selected=[]; counts={}
     for _,name,n,row in due:
         host=urlsplit(verification_url(row)).netloc
@@ -201,6 +209,17 @@ def verify_row(row,now):
             return outcome,{"status":"Pending verification"},"Official page unavailable; closure unconfirmed"
         return outcome,{},""
     outcome,patch,evidence=assess_page({**row,"job_url":url},html,now)
+    if row["company"]=="Walmart" and outcome in ("No matching structured description","Incomplete description","US location unconfirmed"):
+        from .walmart_official import render_for_verification
+        rendered,post=render_for_verification(url)
+        if rendered=="Official listing unavailable":
+            return rendered,{"status":"Closed"},"Employer redirected exact requisition to job-not-found"
+        if post:
+            outcome,patch,evidence=assess_post({**row,"job_url":url},post,now)
+            if outcome.startswith("Description verified"):
+                patch["match_reason"]=patch["match_reason"].replace("Official structured description; live application not confirmed;","Official rendered job details; Apply now visible;")
+        else:
+            outcome=rendered
     if outcome.startswith("Description verified") and row["company"]=="Walmart":
         patch.update(job_url=url,status="Active",last_seen=now.strftime("%Y-%m-%d %H:%M"))
     elif row.get("company")=="Walmart" and not patch:
