@@ -1,6 +1,7 @@
 """Final scheduled posting-age policy. Never deletes jobs or manual tracking data."""
 from datetime import date,datetime,timezone
 from . import sheet
+from .listing_urls import walmart_verified
 
 MAX_AGE_DAYS=30
 OPEN={"Active","Pending verification"}
@@ -12,14 +13,26 @@ def recent(value,today):
         return False
     return 0<=(today-posted).days<MAX_AGE_DAYS
 
+def walmart_current(row,today):
+    if row.get("company") != "Walmart":
+        return True
+    if not walmart_verified(row):
+        return False
+    try:
+        observed=datetime.strptime(row.get("last_seen",""),"%Y-%m-%d %H:%M").date()
+        return 0 <= (today-observed).days <= 1
+    except (ValueError,TypeError):
+        return False
+
 def available(row,today):
-    return row.get("status") in OPEN and sheet.needs_application(row) and recent(row.get("posted_date"),today)
+    return (row.get("status") in OPEN and sheet.needs_application(row)
+            and recent(row.get("posted_date"),today) and walmart_current(row,today))
 
 def counts(values,today):
     rows=[dict(zip(values[0],r)) for r in values[1:]] if values else []
     eligible=[r for r in rows if available(r,today)]
     return (len(eligible),sum(r.get("first_seen","")[:10]==today.isoformat() for r in eligible),
-            sum(r.get("status")=="Pending verification" for r in eligible))
+            sum(r.get("status")=="Pending verification" and recent(r.get("posted_date"),today) and sheet.needs_application(r) for r in rows))
 
 def apply_filter(sh,ws,headers=None):
     headers=ws.row_values(1) if headers is None else headers
@@ -62,7 +75,7 @@ def run():
         status_idx=headers.index("Discovery status")
         old_status=values[status_idx] if len(values)>status_idx else ""
         if not old_status.startswith("Discovery issue") and old_status!="Awaiting discovery":
-            fields["Discovery status"]="Jobs available" if count else "No jobs posted in last 30 days"
+            fields["Discovery status"]="Jobs available" if count else "Awaiting employer verification" if name=="Walmart" and pending else "No jobs posted in last 30 days"
         for label,value in fields.items():
             updates.append({"range":rowcol_to_a1(n,headers.index(label)+1),"values":[[value]]})
     if updates: home.batch_update(updates,value_input_option="RAW")
