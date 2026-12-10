@@ -1,9 +1,9 @@
 import unittest,json
 from datetime import datetime,timezone
-from tracker.verify_jobs import assess_page,choose,approved,company_rows,reconcile
+from tracker.verify_jobs import assess_page,choose,approved,company_rows,reconcile,verification_url,walmart_not_found,verify_row
 from tracker import sheet
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 NOW=datetime(2026,11,30,tzinfo=timezone.utc)
 URL="https://careers.walmart.com/us/en/jobs/R-12345"
 ROW={"job_key":"workday:walmart:R-12345","company":"Walmart","job_url":URL,"status":"Pending verification","tracking_status":"New","notes":"keep"}
@@ -101,7 +101,40 @@ class VerificationPublicationTests(unittest.TestCase):
         self.assertFalse(updates)
         self.assertFalse(skipped)
 
+
+
+
+
+
+class WalmartOfficialLinkTests(unittest.TestCase):
+    def test_workday_requisition_checked_on_official_site(self):
+        workday = "https://walmart.wd504.myworkdayjobs.com/WalmartExternal/job/Bellevue-WA/Software-Engineer-III_R-12345"
+        row = dict(ROW, job_url=workday, status="Active")
+        self.assertEqual(verification_url(row), URL)
+        self.assertEqual(choose([("Walmart",2,row)],{},NOW), [("Walmart",2,row)])
+        self.assertEqual(verification_url(dict(row,job_key="workday:walmart:R-99999")), "")
+        self.assertEqual(verification_url(dict(row,job_url=workday.replace(".com/",".com.example/"))), "")
+        self.assertEqual(verification_url(dict(row,job_url=workday.replace("https://","http://"))), "")
+
+    def test_explicit_employer_unavailable_redirect_only(self):
+        response = SimpleNamespace(status_code=302,headers={"Location":"/us/en/job-not-found"})
+        self.assertTrue(walmart_not_found(URL,response))
+        for location in ("/us/en/home", "https://elsewhere.example/us/en/job-not-found", "/us/en/jobs/R-9999"):
+            self.assertFalse(walmart_not_found(URL,SimpleNamespace(status_code=302,headers={"Location":location})))
+        for status in (200,403,404,429,500):
+            self.assertFalse(walmart_not_found(URL,SimpleNamespace(status_code=status,headers=response.headers)))
+
+    def test_close_only_with_explicit_unavailable_evidence(self):
+        workday = "https://walmart.wd504.myworkdayjobs.com/WalmartExternal/job/Bellevue-WA/Software-Engineer-III_R-12345"
+        row = dict(ROW,job_url=workday,status="Active")
+        with patch("tracker.verify_jobs.retrieve",return_value=("Official listing unavailable","")) as get:
+            self.assertEqual(verify_row(row,NOW)[1],{"status":"Closed"})
+            get.assert_called_once_with(URL)
+        with patch("tracker.verify_jobs.retrieve",return_value=("OK",page())):
+            self.assertEqual(verify_row(row,NOW)[1]["job_url"],URL)
+        with patch("tracker.verify_jobs.retrieve",return_value=("Unverified HTTP 404","")):
+            self.assertEqual(verify_row(row,NOW)[1],{})
+        prior=[ROW["job_key"],"Walmart",workday,NOW.isoformat(),"Official listing unavailable","","2026-12-10T00:00:00+00:00"]
+        self.assertEqual(len(choose([("Walmart",2,row)],{ROW["job_key"]:prior},NOW)),1)
+
 if __name__=="__main__": unittest.main()
-
-
-

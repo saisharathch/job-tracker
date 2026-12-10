@@ -2,7 +2,7 @@
 import re,time
 from collections import Counter
 from datetime import datetime,timezone,date,timedelta
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 from urllib.robotparser import RobotFileParser
 import requests
 from . import sheet,custom,filters,eligibility,matcher,enrich
@@ -18,6 +18,35 @@ ROBOTS={}
 BLOCKED=set()
 REQUESTS=0
 MAX_HTTP=24
+def verification_url(row):
+    """Use the corresponding official Walmart requisition, never a guessed ID."""
+    raw = row.get("job_url", "")
+    if row.get("company") != "Walmart":
+        return raw if approved(row.get("company"), raw) else ""
+    try:
+        u = urlsplit(raw)
+        official = walmart_url(raw)
+        if not official and u.scheme == "https" and u.netloc == "walmart.wd504.myworkdayjobs.com":
+            match = re.fullmatch(r"/(?:[a-z]{2}-[a-z]{2}/)?WalmartExternal/job/(?:[^/]+/)+[^/]+_(R-\d+)/?", u.path, re.I)
+            if match:
+                official = "https://careers.walmart.com/us/en/jobs/" + match[1].upper()
+        jid = row.get("job_key", "").rsplit(":", 1)[-1].upper()
+        return official if official and official.rsplit("/", 1)[-1] == jid else ""
+    except (ValueError, TypeError):
+        return ""
+
+def walmart_not_found(url, response):
+    """Only the employer's explicit same-origin unavailable redirect is closure evidence."""
+    if not walmart_url(url) or response.status_code not in (301, 302, 303, 307, 308):
+        return False
+    location = response.headers.get("Location", "")
+    try:
+        target = urlsplit(urljoin(url, location))
+        return (target.scheme == "https" and target.netloc == "careers.walmart.com"
+                and target.path.rstrip("/") == "/us/en/job-not-found")
+    except ValueError:
+        return False
+
 def approved(company,url):
     if company=="Walmart": return bool(url) and walmart_url(url)==url
     if company=="Target": return bool(target_url(url))
@@ -44,6 +73,7 @@ def retrieve(url):
     r=get(url)
     if r.status_code in (401,403,429,503):
         BLOCKED.add(host); return "Access deferred HTTP "+str(r.status_code),""
+    if walmart_not_found(url,r): return "Official listing unavailable",""
     if r.status_code!=200: return "Unverified HTTP "+str(r.status_code),""
     if len(r.content)>4_000_000: return "Oversized page",""
     return "OK",r.text
@@ -127,14 +157,14 @@ def choose(rows,state,now):
         key=row.get("job_key")
         if not key or keys[key]!=1 or row.get("company")!=name: continue
         if row.get("status") not in ("Active","Pending verification") or not sheet.needs_application(row): continue
-        if not approved(name,row.get("job_url","")): continue
+        if not verification_url(row): continue
         old=state.get(row["job_key"],[])
-        if old and len(old)>=7 and old[1:3]==[name,row["job_url"]] and old[6]>now.isoformat(): continue
+        if old and len(old)>=7 and old[1:3]==[name,row["job_url"]] and old[6]>now.isoformat() and old[4]!="Official listing unavailable": continue
         due.append((old[3] if old else "",name,n,row))
     due.sort(key=lambda x:(x[0],x[3].get("status")!="Pending verification",x[1],x[3]["job_key"]))
     selected=[]; counts={}
     for _,name,n,row in due:
-        host=urlsplit(row["job_url"]).netloc
+        host=urlsplit(verification_url(row)).netloc
         if counts.get(host,0)>=HOST_CAP: continue
         selected.append((name,n,row)); counts[host]=counts.get(host,0)+1
         if len(selected)>=CAP: break
@@ -169,6 +199,18 @@ def reconcile(name,proposals,values):
             updates.append((n,{**current,**changed}))
     return existing,updates,skipped
 
+def verify_row(row,now):
+    url=verification_url(row)
+    outcome,html=retrieve(url)
+    if outcome=="Official listing unavailable":
+        return outcome,{"status":"Closed"},"Employer redirected exact requisition to job-not-found"
+    if outcome!="OK":
+        return outcome,{},""
+    outcome,patch,evidence=assess_page({**row,"job_url":url},html,now)
+    if outcome.startswith("Description verified") and row["company"]=="Walmart":
+        patch["job_url"]=url
+    return outcome,patch,evidence
+
 def run():
     sh=sheet.connect(); now=datetime.now(timezone.utc)
     ws=sheet._get_or_create(sh,"Job verification",HEADERS)
@@ -180,14 +222,13 @@ def run():
     rows=company_rows(sh,tabs,names)
     selected=choose(rows,state,now); counts={}; proposals={}; next_state={}
     for name,_,row in selected:
-        url=row["job_url"]; evidence=""; patch={}
+        evidence=""; patch={}
         try:
-            outcome,html=retrieve(url)
-            if outcome=="OK": outcome,patch,evidence=assess_page(row,html,now)
+            outcome,patch,evidence=verify_row(row,now)
         except Exception as exc:
             outcome="Deferred "+type(exc).__name__
-        delay=7 if outcome.startswith("Description verified") or outcome in ("Excluded","Expired stated date","Robots disallowed") else 2
-        next_state[row["job_key"]]=[row["job_key"],name,url,now.isoformat(),outcome,evidence,(now+timedelta(days=delay)).isoformat()]
+        delay=7 if outcome.startswith("Description verified") or outcome in ("Excluded","Expired stated date","Robots disallowed","Official listing unavailable") else 2
+        next_state[row["job_key"]]=[row["job_key"],name,patch.get("job_url",row["job_url"]),now.isoformat(),outcome,evidence,(now+timedelta(days=delay)).isoformat()]
         if patch: proposals.setdefault(name,[]).append((row,patch))
         counts[outcome]=counts.get(outcome,0)+1
     written=0; deferred=0
