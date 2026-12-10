@@ -140,3 +140,16 @@ test('connection error offers a working retry without technical details',async({
  await page.getByRole('button',{name:'Try again'}).click();
  await expect(page.getByRole('heading',{name:'Your next opportunity starts here.'})).toBeVisible();
 });
+
+test('Walmart job links in the actual rendered workspace use the employer site',async({page})=>{
+ await mock(page);
+ const walmart={...job,company:'Walmart',title:'Software Engineer III',job_key:'workday:walmart:R-2709824',
+  job_url:'https://walmart.wd504.myworkdayjobs.com/WalmartExternal/job/Bellevue-WA/Software-Engineer-III_R-2709824'};
+ await page.route('**/api/views/matches',r=>r.fulfill({json:{...data,columns:Object.keys(walmart),rows:[walmart]}}));
+ await page.goto('/');
+ await expect(page.getByRole('button',{name:'Software Engineer III',exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:'View job'})).toHaveAttribute('href','https://careers.walmart.com/us/en/jobs/R-2709824');
+ await expect(page.getByRole('link',{name:'Walmart',exact:true}).first()).toHaveAttribute('href','https://careers.walmart.com/us/en/home');
+ await page.getByRole('button',{name:'Software Engineer III',exact:true}).click();
+ await expect(page.getByRole('link',{name:'View official job listing'})).toHaveAttribute('href','https://careers.walmart.com/us/en/jobs/R-2709824');
+});
