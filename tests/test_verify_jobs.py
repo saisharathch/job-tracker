@@ -133,7 +133,7 @@ class WalmartOfficialLinkTests(unittest.TestCase):
         with patch("tracker.verify_jobs.retrieve",return_value=("OK",page())):
             self.assertEqual(verify_row(row,NOW)[1]["job_url"],URL)
         with patch("tracker.verify_jobs.retrieve",return_value=("Unverified HTTP 404","")):
-            self.assertEqual(verify_row(row,NOW)[1],{})
+            self.assertEqual(verify_row(row,NOW)[1],{"status":"Pending verification"})
         prior=[ROW["job_key"],"Walmart",workday,NOW.isoformat(),"Official listing unavailable","","2026-12-10T00:00:00+00:00"]
         self.assertEqual(len(choose([("Walmart",2,row)],{ROW["job_key"]:prior},NOW)),1)
 
