@@ -27,7 +27,7 @@ flowchart TD
     G --> M["Application Tracker, Follow-ups and Analytics"]
 ```
 
-The workflow uses a serialized concurrency group to reduce simultaneous spreadsheet writes. Direct ATS collection is scheduled every three hours in UTC, with indexed discovery on alternating runs (every six hours). It supports manual dispatch, and runs on changes to tracker code, tests, requirements or the workflow on main. Actual start times depend on GitHub Actions.
+The workflow uses a serialized concurrency group to reduce simultaneous spreadsheet writes. Direct ATS collection is scheduled every three hours in UTC, with indexed discovery on alternating runs (every six hours). It supports manual dispatch, and runs on changes to tracker code, requirements or the collector workflow on main. Test-only and documentation changes do not start a live collection; they are validated by pull-request CI. Actual start times depend on GitHub Actions.
 
 ## Implemented features
 
@@ -147,7 +147,7 @@ python -m unittest discover -s tests
 python -m tracker.main --preview chewy:chewy
 ```
 
-Preview does not require Google Sheets credentials. Full scheduled execution does. The workflow runs selected regression suites; not every test file is currently wired into CI. Live availability and site behavior cannot be guaranteed by synthetic tests.
+Preview does not require Google Sheets credentials. Full scheduled execution does. The main collector now runs the full offline collector regression suite in one preflight before Chromium installation and any credentialed collection or publication. Failed preflight or browser setup blocks all live writes; independent report stages can still finish after a later collection-stage failure, but the database mirror requires the whole collector job to succeed. Manual live collection is restricted to main. Live availability and site behavior cannot be guaranteed by synthetic tests.
 
 ## Scheduling, resource limits and safety
 
