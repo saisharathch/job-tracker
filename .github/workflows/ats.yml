@@ -4,52 +4,36 @@ on:
     branches: [main]
     paths:
       - 'tracker/**'
-      - 'tests/**'
       - 'requirements.txt'
       - '.github/workflows/ats.yml'
   schedule:
     - cron: "17 */6 * * *"
     - cron: "17 3,9,15,21 * * *"
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: chewy-pilot
   cancel-in-progress: false
 jobs:
   run:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - name: Test batch onboarding
-        run: python -m unittest discover -s tests -p test_onboard_batch.py
-      - name: Test Workday adapter
-        run: python -m unittest discover -s tests -p test_workday.py
-      - name: Test Walmart incremental collection
-        run: python -m unittest discover -s tests -p test_walmart_incremental.py
-      - name: Test Walmart captured-response parser
-        run: python -m unittest discover -s tests -p test_walmart_capture.py
-      - name: Test Walmart indexed discovery integration
-        run: python -m unittest discover -s tests -p 'test_walmart_phase2.py' && python -m unittest discover -s tests -p 'test_walmart_scheduled.py'
-      - name: Test Walmart verification and promotion
-        run: python -m unittest discover -s tests -p test_walmart_promotion.py
-      - name: Test direct Walmart publication
-        id: walmart_publish_tests
-        run: python -m unittest discover -s tests -p test_walmart_publish.py
-      - name: Test Walmart Home counts
-        run: python -m unittest discover -s tests -p test_home_walmart.py
-      - name: Test Target indexed discovery
-        id: target_tests
-        run: python -m unittest discover -s tests -p test_company_index.py
-      - name: Test bulk company discovery
-        id: bulk_tests
-        run: python -m unittest discover -s tests -p test_bulk_index.py
-      - name: Test job verification and enrichment
-        id: verification_tests
-        run: python -m unittest discover -s tests -p test_verify_jobs.py
-      - run: python -m playwright install --with-deps chromium
+      - name: Collector regression preflight (offline)
+        id: collector_preflight
+        run: python -m pytest -q tests
+      - name: Install Chromium for live collection
+        id: browser_setup
+        run: python -m playwright install --with-deps chromium
+      # Default success() also requires both preflight and browser setup.
       - run: python -m tracker.main --only ats
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -57,61 +41,61 @@ jobs:
 
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
       - name: Discover and publish Walmart indexed candidates
-        if: ${{ !cancelled() && steps.walmart_publish_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.walmart_scheduled
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Discover and publish Target jobs
-        if: ${{ !cancelled() && steps.target_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.company_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Discover and publish bulk company jobs
-        if: ${{ !cancelled() && steps.bulk_tests.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.bulk_index
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Verify and enrich official job descriptions
-        if: ${{ !cancelled() && steps.verification_tests.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' }}
         run: python -m tracker.verify_jobs
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           RESUME_SKILLS: ${{ secrets.RESUME_SKILLS }}
       - name: Update company recruiter tabs
-        if: ${{ !cancelled() && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.recruiters
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       - name: Sync application management and follow-ups
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' }}
         run: python -m tracker.application_management
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Refresh Home directory
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' }}
         run: python -m tracker.home
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Enforce posting dates under 30 days
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' }}
         run: python -m tracker.posting_freshness
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Refresh resume-based Top Matches
         id: top_matches
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' }}
         run: python -m tracker.top_matches
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -126,7 +110,7 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Refresh daily job digest
-        if: ${{ !cancelled() && steps.top_matches.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && steps.top_matches.outcome == 'success' }}
         run: python -m tracker.daily_digest
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
