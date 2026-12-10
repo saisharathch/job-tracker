@@ -108,9 +108,9 @@ export const careerPages:Record<string,string> = {
   "upgrade": "https://job-boards.greenhouse.io/upgrade",
   "upstart": "https://job-boards.greenhouse.io/upstart",
   "vercel": "https://jobs.ashbyhq.com/vercel",
-  "walmart": "https://careers.walmart.com/us/en/home/careers-areas/technology",
-  "walmartglobaltech": "https://careers.walmart.com/us/en/home/careers-areas/technology",
-  "walmartlabs": "https://careers.walmart.com/us/en/home/careers-areas/technology",
+  "walmart": "https://careers.walmart.com/us/en/home",
+  "walmartglobaltech": "https://careers.walmart.com/us/en/home",
+  "walmartlabs": "https://careers.walmart.com/us/en/home",
   "warbyparker": "https://job-boards.greenhouse.io/warbyparker",
   "wayfair": "https://www.wayfair.com/careers/jobs/?teamIds=1",
   "wealthfront": "https://job-boards.greenhouse.io/wealthfront",
@@ -133,4 +133,20 @@ export function companyCareerUrl(company:string,configured?:string):string|undef
   if(Object.prototype.hasOwnProperty.call(careerPages,key))return careerPages[key];
  }
  return safeCareerUrl(configured);
+}
+
+// Present Walmart's employer-hosted requisition page rather than the ATS
+// mirror. Both URLs use the same R-number; do not alter stored IDs or URLs.
+export function jobListingUrl(company:string|undefined,raw:string|undefined):string {
+ try {
+  const u=new URL(raw||'');
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return '';
+  const key=normalizeBrand((company||'').replace(/(?:[\s,]+)(?:inc\.?|incorporated|corp\.?|corporation|llc|ltd\.?|limited|plc)\s*$/i,''));
+  if(['walmart','walmartglobaltech','walmartlabs'].includes(key)&&
+     u.protocol==='https:'&&!u.port&&u.hostname==='walmart.wd504.myworkdayjobs.com'){
+   const match=u.pathname.match(/^\/(?:[a-z]{2}-[a-z]{2}\/)?WalmartExternal\/job\/(?:[^/]+\/)+[^/]+_(R-\d+)\/?$/i);
+   if(match)return 'https://careers.walmart.com/us/en/jobs/'+match[1].toUpperCase();
+  }
+  return u.href;
+ }catch{return ''}
 }

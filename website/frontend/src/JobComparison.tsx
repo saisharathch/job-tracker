@@ -2,7 +2,8 @@ import React,{useEffect,useRef} from 'react';
 import {Columns3,X,ExternalLink} from 'lucide-react';
 import CompanyMark from './CompanyMark';
 import CompanyLink from './CompanyLink';
-import {comparisonFields,comparisonValue,comparisonLink,COMPARE_LIMIT,type ComparedJob} from './job-comparison';
+import {jobListingUrl} from './career-links';
+import {comparisonFields,comparisonValue,COMPARE_LIMIT,type ComparedJob} from './job-comparison';
 type Props={items:ComparedJob[];open:boolean;onOpen:()=>void;onRemove:(id:string)=>void;onClear:()=>void};
 export default function JobComparison({items,open,onOpen,onRemove,onClear}:Props){
  const heading=useRef<HTMLHeadingElement>(null);
@@ -19,7 +20,7 @@ export default function JobComparison({items,open,onOpen,onRemove,onClear}:Props
    <h2 ref={heading} tabIndex={-1}>Compare opportunities</h2>
    <p>Compare information from the selected listings. Missing evidence is not a negative score. Confirm current details with the employer.</p>
    <div className="compare-scroll" tabIndex={0} role="region" aria-label="Job comparison table, scroll horizontally if needed">
-    <table><thead><tr><th scope="col">Job details</th>{items.map(item=><th scope="col" key={item.id}><div className="compare-title"><CompanyMark company={item.row.company||''}/><strong>{item.row.title||'Untitled job'}</strong><CompanyLink company={item.row.company} careersUrl={item.row.careers_url}/>{comparisonLink(item.row.job_url)&&<a href={comparisonLink(item.row.job_url)} target="_blank" rel="noopener noreferrer">Official listing <ExternalLink size={12} aria-hidden="true"/></a>}</div></th>)}</tr></thead>
+    <table><thead><tr><th scope="col">Job details</th>{items.map(item=><th scope="col" key={item.id}><div className="compare-title"><CompanyMark company={item.row.company||''}/><strong>{item.row.title||'Untitled job'}</strong><CompanyLink company={item.row.company} careersUrl={item.row.careers_url}/>{jobListingUrl(item.row.company,item.row.job_url)&&<a href={jobListingUrl(item.row.company,item.row.job_url)} target="_blank" rel="noopener noreferrer">Official listing <ExternalLink size={12} aria-hidden="true"/></a>}</div></th>)}</tr></thead>
      <tbody>{comparisonFields.map(field=><tr key={field}><th scope="row">{field}</th>{items.map(item=><td key={item.id} className={comparisonValue(item,field)==='Not provided'?'compare-missing':undefined}>{comparisonValue(item,field)}</td>)}</tr>)}</tbody>
     </table>
    </div>
