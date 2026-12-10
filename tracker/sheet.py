@@ -5,6 +5,7 @@ from datetime import datetime
 
 from . import config
 from .config import HEADERS, SCRAPER_COLS
+from .listing_urls import walmart_official_url, walmart_verified
 
 
 # ---------- pure logic ----------------------------------------------------------
@@ -45,14 +46,26 @@ def plan_changes(existing_rows, current, fetched_companies, now, close_after=Non
     stats = {"new": 0, "still_active": 0, "closed": 0}
 
     for key, job in current.items():
+        # Workday alone does not establish a working Walmart Careers page.
+        status = "Active"
+        if job.get("company") == "Walmart" and not walmart_verified({**job, "status": "Active"}):
+            status = "Pending verification"
+            prior = existing.get(key, (None, {}))[1]
+            if (walmart_verified(prior) and prior.get("company") == "Walmart"
+                    and walmart_official_url(job) == prior.get("job_url")):
+                # Maintain the confirmed URL without renewing its verification time.
+                job = {**job, "job_url": prior["job_url"]}
+                status = "Active"
         if key in existing:
             n, old = existing[key]
             row = {**job, "first_seen": old.get("first_seen") or now, "last_seen": now,
-                   "status": "Active", "missing_runs": 0}
+                   "status": status, "missing_runs": 0}
+            if status == "Active" and job.get("company") == "Walmart" and current[key].get("job_url") != job.get("job_url"):
+                row["last_seen"] = old.get("last_seen", "")
             updates.append((n, row))
             stats["still_active"] += 1
         else:
-            row = {**job, "first_seen": now, "last_seen": now, "status": "Active",
+            row = {**job, "first_seen": now, "last_seen": now, "status": status,
                    "missing_runs": 0, "tracking_status": "New", "notes": ""}
             appends.append(row)
             stats["new"] += 1
