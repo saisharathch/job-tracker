@@ -134,3 +134,13 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       SHEET_ID: ${{ secrets.SHEET_ID }}
       GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+
+  public_board:
+    needs: run
+    if: ${{ success() && github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' }}
+    uses: ./.github/workflows/public-board-publish.yml
+    secrets:
+      SHEET_ID: ${{ secrets.SHEET_ID }}
+      GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      PUBLIC_BOARD_CLOUDFLARE_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
+      PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID }}

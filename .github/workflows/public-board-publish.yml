@@ -1,0 +1,58 @@
+name: Publish public job board (opt-in)
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      SHEET_ID:
+        required: true
+      GOOGLE_CREDENTIALS:
+        required: true
+      PUBLIC_BOARD_CLOUDFLARE_TOKEN:
+        required: true
+      PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID:
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: public-job-board-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - name: Install build and deploy tools
+        working-directory: website/frontend
+        run: npm install --no-audit --no-fund --no-save --package-lock=false wrangler@4
+      - name: Test the public export boundary
+        run: python -m pytest -q tests/test_public_board.py
+      - name: Export only approved fresh listings
+        run: python -m tracker.public_board
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - name: Build separate public static site
+        working-directory: website/frontend
+        run: npm run build:public
+      - name: Deploy only public output
+        working-directory: website/frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Configure dedicated public board deployment token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Configure public board account ID}"
+          test -f public-board/dist/jobs.json
+          ./node_modules/.bin/wrangler pages deploy public-board/dist --project-name job-tracker-public --branch main

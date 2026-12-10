@@ -399,3 +399,58 @@ To enable production backups, configure repository Actions secrets:
 Then run **Encrypted tracker backup** manually on main and confirm that both the configuration step and encrypted artifact upload succeed. A successful backup verifies the archive format and ciphertext integrity, not an actual production restoration. The CI rehearsal restores only synthetic data and verifies session exclusion and row-level security; a real recovery requires a separately authorized plan.
 
 Offline tests: `bash scripts/test_backup_archive.sh` (GPG required); the existing CI also runs `bash scripts/rehearse_backup.sh` against a disposable PostgreSQL instance.
+
+
+## Public job board (Phase 65 — opt-in)
+
+The public board is a **separate React/Vite static application**, not a public mode
+of the private workspace. Visitors can browse, filter, bookmark (browser-only),
+and follow official employer listings without accounts, Render, Sheets, or the
+private database. The initial catalog is a curated subset of software jobs from
+the existing collector, not a comprehensive job search engine. Employer posting
+dates and collection freshness are different; the UI hides observations older
+than eight hours and postings 30 days old or older.
+
+### Safe launch checklist (free Cloudflare Pages)
+
+1. Review each employer's source terms and redistribution permission. Populate
+   `website/public-board-sources.json` only for sources approved to republish
+   the listed metadata. Each entry requires exact collector company name and
+   source, an HTTPS employer/ATS listing URL prefix ending with a slash and
+   containing an employer-specific path, HTTPS careers URL, and a nonempty
+   documented review reference. Example (synthetic, not an approval):
+   ```json
+   {"sources":[{"company":"Example","source":"greenhouse","listing_prefix":"https://careers.example.com/jobs/","careers_url":"https://careers.example.com/","review":"Recorded permission reference"}]}
+   ```
+   The committed list is intentionally empty. Sources using query-string or
+   encoded URLs are not yet eligible. Do not approve private or affiliate links.
+2. Create a **new** Cloudflare Pages Direct Upload project named
+   `job-tracker-public` on the free plan. Do not reuse the private Pages project.
+   The provider assigns its actual public URL.
+3. In GitHub Actions repository secrets, keep the existing `SHEET_ID` and
+   `GOOGLE_CREDENTIALS`, and configure `PUBLIC_BOARD_CLOUDFLARE_TOKEN`
+   (Pages deploy permission, dedicated account scope) and
+   `PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID`. Never place keys in the frontend.
+4. After review, set the repository Actions variable `PUBLIC_BOARD_ENABLED`
+   to `true`. Run **Publish public job board (opt-in)** manually on main.
+   Verify the public project in an incognito browser and inspect its network
+   response `/jobs.json`: only approved employer job metadata should exist.
+   Subsequent successful scheduled collections publish automatically (roughly
+   every three hours; some indexed sources run every six hours). Failure leaves
+   the previous snapshot in place; stale observations are hidden by the UI.
+5. Keep the private repository and private account policies unchanged.
+   Search-engine indexing is deferred (`robots.txt` discourages indexing; it
+   is not access control). Published JSON is public and may be copied or
+   retained in deployment history. Disable the variable and remove affected
+   public deployments if approval changes. Remain within the free Pages and
+   existing Actions quotas; no new paid database or API is required.
+
+For offline development (no secrets), run `npm install` and
+`npm run build:public` in `website/frontend`. The committed snapshot is an
+empty placeholder; never commit generated real snapshots. The output is
+`website/frontend/public-board/dist`, separate from private `dist`.
+The public exporter uses an explicit field allowlist, rejects stale, inactive,
+unapproved and unsafe URLs, excludes account data, tracking notes, private IDs,
+resume matching, recruiters and descriptions, and fails closed for missing
+approved worksheets. Public user accounts and per-user application tracking
+are not part of this release.
