@@ -73,6 +73,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run build
         working-directory: website/frontend
+      - run: npm run build:public
+        working-directory: website/frontend
       - name: Enforce JavaScript bundle budget
         run: python scripts/check_bundle.py
       - run: npm install --no-audit --no-fund
@@ -143,6 +145,8 @@ jobs:
           npm install --no-audit --no-fund --no-save --package-lock=false @playwright/test@1.51.1 @axe-core/playwright@4.10.2
           npm exec playwright -- install --with-deps chromium
       - run: npm run build
+        working-directory: website/frontend
+      - run: npm run build:public
         working-directory: website/frontend
       - name: Desktop, mobile and accessibility smoke tests (mock API)
         working-directory: website/frontend
