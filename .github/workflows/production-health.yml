@@ -4,16 +4,31 @@ on:
     - cron: '37 14 * * *'
   workflow_dispatch:
   deployment_status:
+  workflow_run:
+    workflows: ['Company boards (ATS + custom pages)']
+    branches: [main]
+    types: [completed]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: tracker-production-health
+  group: tracker-production-health-${{ github.event.workflow_run.id || 'public' }}
   cancel-in-progress: false
 jobs:
   smoke:
-    # Never use a deployment URL or execute code from its ref.
-    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production')
+    # Provider environment labels vary. Only success for main or an explicit
+    # production deployment can probe the fixed public site; never use its URL/ref.
+    # Completed collection events check metadata only, even if collection failed.
+    if: >-
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       (github.event.deployment.ref == 'main' ||
+        github.event.deployment.ref == 'refs/heads/main' ||
+        github.event.deployment.production_environment == true)) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+       github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -27,5 +42,7 @@ jobs:
       - name: Check fixed public endpoints and recent workflow
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECK_PUBLIC: ${{ github.event_name != 'workflow_run' }}
           CHECK_COLLECTION: ${{ github.event_name != 'deployment_status' }}
+          COLLECTION_RUN_ID: ${{ github.event.workflow_run.id || '' }}
         run: python scripts/production_checks.py
