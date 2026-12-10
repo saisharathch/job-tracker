@@ -94,3 +94,49 @@ test('job workspace is compact by default and optional controls remain accessibl
  await page.getByRole('button',{name:'More tools'}).click();
  await expect(page.getByText(/New-match alerts/)).not.toBeVisible();
 });
+
+
+test('initial connection shell stays branded before JavaScript loads',async({page})=>{
+ await page.setViewportSize({width:320,height:640});
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.route('https://**/*',route=>route.abort());
+ await page.route('**/assets/*.js',route=>route.abort());
+ await page.goto('/');
+ await expect(page.getByRole('heading',{name:'Connecting to Job Tracker'})).toBeVisible();
+ await expect(page.getByRole('status')).toHaveText('Establishing a secure connection…');
+ await expect(page.getByText(/server|backend|wake up|captcha/i)).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ expect(await page.locator('.connection-symbol').evaluate(el=>getComputedStyle(el,'::after').animationName)).toBe('none');
+});
+
+test('retrying connection remains branded and opens sign-in on real auth response',async({page})=>{
+ await page.route('https://**/*',route=>route.abort());
+ let calls=0,release;
+ const pending=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/session',async route=>{
+  if(++calls===1)return route.fulfill({status:503,contentType:'text/html',body:'<html>Starting</html>'});
+  await pending;
+  return route.fulfill({status:401,json:{detail:'Sign in required'}});
+ });
+ await page.route('**/api/config',route=>route.fulfill({json:{google_client_id:''}}));
+ await page.goto('/');
+ try{
+  await expect(page.getByRole('heading',{name:'Connecting to Job Tracker'})).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Still connecting. This may take a moment.');
+  await expect(page.getByText(/server|backend|wake up|captcha/i)).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Software Engineer',exact:true})).toHaveCount(0);
+ }finally{release()}
+ await expect(page.getByRole('heading',{name:'Your next opportunity starts here.'})).toBeVisible();
+});
+
+test('connection error offers a working retry without technical details',async({page})=>{
+ await page.route('https://**/*',route=>route.abort());
+ let calls=0;
+ await page.route('**/api/session',route=>++calls===1?route.fulfill({status:400,json:{detail:'Unavailable'}}):route.fulfill({status:401,json:{detail:'Sign in required'}}));
+ await page.route('**/api/config',route=>route.fulfill({json:{google_client_id:''}}));
+ await page.goto('/');
+ await expect(page.getByRole('heading',{name:'Unable to connect'})).toBeVisible();
+ await expect(page.getByRole('alert')).toHaveText('We couldn’t connect right now. Please try again in a moment.');
+ await page.getByRole('button',{name:'Try again'}).click();
+ await expect(page.getByRole('heading',{name:'Your next opportunity starts here.'})).toBeVisible();
+});
