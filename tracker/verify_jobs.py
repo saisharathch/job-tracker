@@ -7,33 +7,24 @@ from urllib.robotparser import RobotFileParser
 import requests
 from . import sheet,custom,filters,eligibility,matcher,enrich
 from .adapters import clean_html
+from .listing_urls import walmart_official_url
 from .bulk_index import COMPANIES,identity
 from .company_index import canonical as target_url,SW,TITLE
 from .walmart_phase2 import canonical as walmart_url,NON_TARGET
 HEADERS=["job_key","company","official_url","last_checked_utc","outcome","evidence","next_check_utc"]
-CAP=12
+CAP=16
 HOST_CAP=2
+WALMART_CAP=8
 USER_AGENT="job-tracker/1.0"
 ROBOTS={}
 BLOCKED=set()
 REQUESTS=0
 MAX_HTTP=24
 def verification_url(row):
-    """Use the corresponding official Walmart requisition, never a guessed ID."""
     raw = row.get("job_url", "")
-    if row.get("company") != "Walmart":
-        return raw if approved(row.get("company"), raw) else ""
-    try:
-        u = urlsplit(raw)
-        official = walmart_url(raw)
-        if not official and u.scheme == "https" and u.netloc == "walmart.wd504.myworkdayjobs.com":
-            match = re.fullmatch(r"/(?:[a-z]{2}-[a-z]{2}/)?WalmartExternal/job/(?:[^/]+/)+[^/]+_(R-\d+)/?", u.path, re.I)
-            if match:
-                official = "https://careers.walmart.com/us/en/jobs/" + match[1].upper()
-        jid = row.get("job_key", "").rsplit(":", 1)[-1].upper()
-        return official if official and official.rsplit("/", 1)[-1] == jid else ""
-    except (ValueError, TypeError):
-        return ""
+    if row.get("company") == "Walmart":
+        return walmart_official_url(row)
+    return raw if approved(row.get("company"), raw) else ""
 
 def walmart_not_found(url, response):
     """Only the employer's explicit same-origin unavailable redirect is closure evidence."""
@@ -165,7 +156,7 @@ def choose(rows,state,now):
     selected=[]; counts={}
     for _,name,n,row in due:
         host=urlsplit(verification_url(row)).netloc
-        if counts.get(host,0)>=HOST_CAP: continue
+        if counts.get(host,0)>=(WALMART_CAP if name=="Walmart" else HOST_CAP): continue
         selected.append((name,n,row)); counts[host]=counts.get(host,0)+1
         if len(selected)>=CAP: break
     return selected
@@ -205,10 +196,15 @@ def verify_row(row,now):
     if outcome=="Official listing unavailable":
         return outcome,{"status":"Closed"},"Employer redirected exact requisition to job-not-found"
     if outcome!="OK":
+        # Missing official URL is not proof of closure, but do not advertise it.
+        if row.get("company")=="Walmart" and outcome in ("Unverified HTTP 404","Unverified HTTP 410"):
+            return outcome,{"status":"Pending verification"},"Official page unavailable; closure unconfirmed"
         return outcome,{},""
     outcome,patch,evidence=assess_page({**row,"job_url":url},html,now)
     if outcome.startswith("Description verified") and row["company"]=="Walmart":
-        patch["job_url"]=url
+        patch.update(job_url=url,status="Active",last_seen=now.strftime("%Y-%m-%d %H:%M"))
+    elif row.get("company")=="Walmart" and not patch:
+        patch={"status":"Pending verification"}
     return outcome,patch,evidence
 
 def run():
@@ -221,6 +217,9 @@ def run():
     names=[c["company"] for c in sheet.read_companies(tabs["Companies"]) if c["enabled"]]
     rows=company_rows(sh,tabs,names)
     selected=choose(rows,state,now); counts={}; proposals={}; next_state={}
+    walmart_rows=[row for name,_,row in rows if name=="Walmart"]
+    print("Walmart inventory:",dict(Counter(row.get("status","Unknown") for row in walmart_rows)),
+          "total=",len(walmart_rows),"selected=",sum(name=="Walmart" for name,_,_ in selected),flush=True)
     for name,_,row in selected:
         evidence=""; patch={}
         try:
@@ -228,6 +227,7 @@ def run():
         except Exception as exc:
             outcome="Deferred "+type(exc).__name__
         delay=7 if outcome.startswith("Description verified") or outcome in ("Excluded","Expired stated date","Robots disallowed","Official listing unavailable") else 2
+        if name=="Walmart" and outcome.startswith("Description verified"): delay=1
         next_state[row["job_key"]]=[row["job_key"],name,patch.get("job_url",row["job_url"]),now.isoformat(),outcome,evidence,(now+timedelta(days=delay)).isoformat()]
         if patch: proposals.setdefault(name,[]).append((row,patch))
         counts[outcome]=counts.get(outcome,0)+1

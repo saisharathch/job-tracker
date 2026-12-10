@@ -16,6 +16,7 @@ from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from .board_integrity import complete_board
 from . import posting_dates
 from .compensation import employment_type
+from .listing_urls import walmart_verified
 
 
 def to_row(job, match):
@@ -41,6 +42,7 @@ def match_all(jobs, rejected=None, audit=None):
     """
     from .eligibility import reason
     out, quality, dates, blocked = {}, {}, {}, {}
+    official_urls = {}
     non_us, no_sponsor = set(), set()
     seen = set()
     today = datetime.now(timezone.utc).date()
@@ -90,6 +92,8 @@ def match_all(jobs, rejected=None, audit=None):
         # Fullest qualifying description wins; stable tie break independent of
         # adapter order. Exact posting dates are merged conservatively below.
         preference = (len(j.description.strip()),bool(posted),j.title,j.location,j.url,j.description,j.salary,j.remote,str(j.employment_type))
+        if j.company == "Walmart" and walmart_verified({"company": j.company, "job_key": key, "job_url": j.url, "status": "Active"}):
+            official_urls[key] = j.url
         if key not in quality or preference > quality[key]:
             row = to_row(j,m)
             out[key] = row
@@ -102,6 +106,8 @@ def match_all(jobs, rejected=None, audit=None):
             audit[key] = exclusion
     for key,row in out.items():
         row["posted_date"] = dates[key]
+        if key in official_urls:
+            row["job_url"] = official_urls[key]
         if audit is not None:
             audit.pop(key,None)
     return out, {"non_us":len(non_us - out.keys()),"no_sponsorship":len(no_sponsor)}

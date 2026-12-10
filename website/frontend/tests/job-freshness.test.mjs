@@ -17,3 +17,14 @@ test('observation is not closure or a new posting',()=>{
  assert.equal(freshness({last_seen:'2026-12-09 13:00'},now).label,'Posting date unknown');
  assert.equal(freshness({status:'Closed'},now).tone,'negative');
 });
+
+test('Walmart discovery hides old ATS and pending URLs but preserves saved history',()=>{
+ const row={company:'Walmart',job_key:'workday:walmart:R-12345',job_url:'https://careers.walmart.com/us/en/jobs/R-12345',status:'Active',posted_date:'2026-12-09'};
+ const today='2026-12-09';
+ for(const view of ['jobs','matches','digest','insights']){
+  assert.equal(discoveryEligible(row,view,today),true);
+  assert.equal(discoveryEligible({...row,status:'Pending verification'},view,today),false);
+  assert.equal(discoveryEligible({...row,job_url:'https://walmart.wd504.myworkdayjobs.com/WalmartExternal/job/Bellevue-WA/Software-Engineer_R-12345'},view,today),false);
+ }
+ assert.equal(discoveryEligible({...row,status:'Closed'},'saved',today),true);
+});

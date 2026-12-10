@@ -2,6 +2,12 @@ import {postingStamp,verificationLabel,type Row} from './discovery-filters.ts';
 const DAY=86400000;
 // Old postings are not necessarily closed. Never infer closure from age or a failed fetch.
 export function discoveryEligible(row:Row,view:string,today:string){
+ // Cached reports or older API snapshots can still contain unverified Walmart jobs.
+ if(['matches','digest','insights','jobs'].includes(view)&&row.company?.trim().toLowerCase()==='walmart'){
+  const id=(row.job_key||'').split(':').pop()?.toUpperCase();
+  if(!id||!/^R-\d+$/.test(id)||row.job_url!=='https://careers.walmart.com/us/en/jobs/'+id||
+     verificationLabel(row).toLowerCase()!=='active')return false;
+ }
  if(!['matches','digest','insights'].includes(view))return true;
  const d=postingStamp(row.posted_date),now=postingStamp(today);
  return d!==null&&now!==null&&d<=now&&now-d<30*DAY&&!['closed','excluded'].includes(verificationLabel(row).toLowerCase());
