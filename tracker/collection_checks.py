@@ -1,6 +1,6 @@
 """Read-only quality checks for the generated discovery reports; counts only."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import os
 from .listing_urls import safe_listing
 
@@ -39,6 +39,26 @@ def audit(values, headers, today):
     return counts
 
 
+def recovery_counts(values, now):
+    """Identify source recovery needs without retrying hosts or revealing row data."""
+    from .company_directory import HEADERS, records, stamp
+    if not values or values[0] != HEADERS:
+        return None
+    counts = Counter(monitored=0, no_success=0, overdue=0, latest_error=0)
+    for row in records(values):
+        if row.get("monitoring") not in ("Monitoring", "Indexed target"):
+            continue
+        counts["monitored"] += 1
+        last = stamp(row.get("last_success"))
+        if not last or last > now:
+            counts["no_success"] += 1
+        elif now - last > timedelta(hours=18):
+            counts["overdue"] += 1
+        if row.get("source_status") in ("Search error / partial", "Partial results", "Indexed search error", "Coverage unconfirmed"):
+            counts["latest_error"] += 1
+    return counts
+
+
 def report(sh, today):
     results = {name: audit(sh.worksheet(name).get_all_values(), headers, today)
                for name, headers in REPORTS.items()}
@@ -50,6 +70,17 @@ def report(sh, today):
         lines.append("| " + name + " | " + " | ".join(str(count[field]) for field in fields) + " |")
     lines += ["", "Missing salary/employment is an evidence warning; invalid listing links block report publication.",
               "A zero-row report is allowed; quality checks do not establish complete employer coverage."]
+    try:
+        recovery = recovery_counts(sh.worksheet("Company Directory").get_all_values(), datetime.now(timezone.utc))
+    except Exception:
+        recovery = None
+    lines += ["", "### Employer source recovery", ""]
+    if recovery is None:
+        lines.append("Source recovery evidence unavailable; check Company Directory.")
+    else:
+        lines.append(f"Monitored: {recovery['monitored']}; no recorded success: {recovery['no_success']}; "
+                     f"last success over 18 hours ago: {recovery['overdue']}; latest search issue: {recovery['latest_error']}.")
+        lines.append("Review Company Directory for affected employers. Counts are advisory; no extra paid or automatic retries.")
     summary = "\n".join(lines) + "\n"
     print(summary)
     if path := os.getenv("GITHUB_STEP_SUMMARY"):

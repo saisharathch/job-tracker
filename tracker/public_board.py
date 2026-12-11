@@ -6,6 +6,7 @@ import tempfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+from .link_health import listing_url as native_listing_url, HEADERS as LINK_HEADERS
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "website/public-board-sources.json"
@@ -78,7 +79,9 @@ def export_row(row, approval, now):
         return None
     if not 0 <= (now.date() - posted).days < 30:
         return None
-    url = row.get("job_url")
+    raw_url = row.get("job_url")
+    # Only known native ATS identity may remove recognized tracking parameters.
+    url = native_listing_url(row) or raw_url
     actual = safe_url(url)
     prefix = safe_url(approval["listing_prefix"])
     if not actual or actual.netloc != prefix.netloc or not actual.path.startswith(prefix.path) or actual.path == prefix.path:
@@ -103,8 +106,26 @@ def export_row(row, approval, now):
     }
 
 
-def snapshot(sources, batches, now):
-    jobs, received = {}, set()
+def reviewed_links(values, now):
+    """Recent repeated exact-link evidence is a public publishing hold, not closure."""
+    if not values or values[0] != LINK_HEADERS:
+        raise ValueError("Unexpected link review report schema")
+    result = set()
+    for row in values[1:]:
+        if len(row) != len(LINK_HEADERS) or row[4] != "Review repeated missing" or row[5] != "2":
+            continue
+        try:
+            checked = datetime.fromisoformat(row[3])
+            if checked.tzinfo and timedelta(0) <= now - checked <= timedelta(days=2):
+                result.add((row[0], row[2]))
+        except (ValueError, TypeError):
+            continue
+    return result
+
+
+def snapshot(sources, batches, now, held=()):
+    jobs, received, conflicts = {}, set(), set()
+    held = set(held)
     for name, values in batches:
         if name not in sources or name in received or not values:
             raise ValueError("Unexpected public source response")
@@ -115,11 +136,26 @@ def snapshot(sources, batches, now):
         if not required.issubset(headers) or len(headers) != len(set(headers)):
             raise ValueError("Public source header mismatch")
         for fields in values[1:]:
-            job = export_row(dict(zip(headers, fields)), sources[name], now)
-            if job:
-                jobs[job["id"]] = job
+            row = dict(zip(headers, fields))
+            job = export_row(row, sources[name], now)
+            if not job or (row.get("job_key"), job["job_url"]) in held:
+                continue
+            key = job["id"]
+            previous = jobs.get(key)
+            if previous and previous["company"] != job["company"]:
+                conflicts.add(key)
+            # Keep deterministic freshest evidence; preserve earliest supplied posting day.
+            if previous:
+                earlier = min(job["posted_date"], previous["posted_date"])
+                rank = lambda item: (item["last_seen_at"], bool(item["salary"]) + bool(item["employment_type"]),
+                                     json.dumps(item, sort_keys=True))
+                job = max((job, previous), key=rank).copy()
+                job["posted_date"] = earlier
+            jobs[key] = job
     if received != set(sources):
         raise ValueError("Incomplete approved source batch")
+    for key in conflicts:
+        jobs.pop(key, None)
     if len(jobs) > 5000:
         raise ValueError("Public snapshot exceeds listing budget")
     return {"version": 1, "generated_at": now.isoformat(),
@@ -133,7 +169,9 @@ def main():
     tabs = {ws.title: ws for ws in sh.worksheets()}
     if not set(sources).issubset(tabs):
         raise ValueError("Approved company worksheet missing")
-    data = snapshot(sources, sheet.company_values(sh, tabs, sources), datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    held = reviewed_links(tabs["Job Link Health"].get_all_values(), now) if "Job Link Health" in tabs else set()
+    data = snapshot(sources, sheet.company_values(sh, tabs, sources), now, held)
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     if len(payload.encode()) > 2_000_000:
         raise ValueError("Public snapshot exceeds byte budget")

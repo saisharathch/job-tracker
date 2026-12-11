@@ -31,20 +31,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: pip install -r requirements.txt
+      - if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+        run: pip install -r requirements.txt
       - name: Install build and deploy tools
         working-directory: website/frontend
         run: npm install --no-audit --no-fund --no-save --package-lock=false wrangler@4
-      - name: Test the public export boundary
-        run: python -m pytest -q tests/test_public_board.py
+      - name: Test the public export boundary (offline)
+        run: python -m unittest discover -s tests -p test_public_board.py -v
       - name: Export only approved fresh listings
+        if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
         run: python -m tracker.public_board
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - name: Verify directory-only mode contains no listing data
+        if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED != 'true' }}
+        run: python -c 'import json; from pathlib import Path; assert json.loads(Path("website/frontend/public-board/public/jobs.json").read_text()) == {"version":1,"generated_at":None,"jobs":[]}'
       - name: Build separate public static site
         working-directory: website/frontend
         run: npm run build:public
+      - name: Check public build boundary
+        run: python scripts/check_public_build.py
       - name: Deploy only public output
         working-directory: website/frontend
         env:

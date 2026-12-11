@@ -1,8 +1,9 @@
 """Synthetic tests: no live Sheets, external network, or deployment."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import unittest
 
-from tracker.public_board import load_sources, export_row, snapshot
+from tracker.public_board import load_sources, export_row, snapshot, reviewed_links
+from tracker.link_health import HEADERS as LINK_HEADERS
 
 NOW = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
 APPROVAL = {"company": "Example", "source": "greenhouse",
@@ -71,3 +72,30 @@ class PublicBoardTests(unittest.TestCase):
             snapshot(sources, [("Other", rows)], NOW)
         with self.assertRaises(ValueError):
             snapshot(sources, [("Example", [["notes"], ["private"]])], NOW)
+
+    def test_recent_exact_link_hold_and_expiry(self):
+        url = ROW["job_url"]
+        report = [LINK_HEADERS, ["private", "Example", url, NOW.isoformat(),
+                                 "Review repeated missing", "2", (NOW+timedelta(days=1)).isoformat()]]
+        held = reviewed_links(report, NOW)
+        sources = load_sources({"sources": [APPROVAL]})
+        rows = [list(ROW), list(ROW.values())]
+        self.assertEqual(snapshot(sources, [("Example", rows)], NOW, held)["jobs"], [])
+        self.assertEqual(reviewed_links(report, NOW+timedelta(days=3)), set())
+        self.assertEqual(len(snapshot(sources, [("Example", rows)], NOW, {("private", url+"/other")})["jobs"]), 1)
+
+    def test_dedup_keeps_earliest_posting_and_freshest_observation(self):
+        later = dict(ROW, posted_date="2026-12-10", last_seen="2026-12-10 14:00")
+        sources = load_sources({"sources": [APPROVAL]})
+        def produce(rows):
+            return snapshot(sources, [("Example", [list(ROW), *[list(r.values()) for r in rows]])], NOW)
+        first = produce([ROW, later])
+        self.assertEqual(first, produce([later, ROW]))
+        self.assertEqual(first["jobs"][0]["posted_date"], ROW["posted_date"])
+        self.assertEqual(first["jobs"][0]["last_seen_at"], "2026-12-10T14:00:00+00:00")
+
+    def test_native_tracking_removal_requires_board_and_requisition_identity(self):
+        approval = dict(APPROVAL, listing_prefix="https://job-boards.greenhouse.io/acme/jobs/")
+        row = dict(ROW, job_key="greenhouse:acme:123", job_url=approval["listing_prefix"]+"123?gh_src=test")
+        self.assertEqual(export_row(row, approval, NOW)["job_url"], approval["listing_prefix"]+"123")
+        self.assertIsNone(export_row(dict(row, job_key="greenhouse:acme:456"), approval, NOW))

@@ -10,11 +10,16 @@ const url = (v: unknown) => {
   if (typeof v !== "string" || v.length > 1000 || /[\s\\%]/.test(v)) return false;
   try { const u = new URL(v); return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password && !u.port && !u.search && !u.hash; } catch { return false; }
 };
+function validDay(value:string) {
+  const t=Date.parse(value);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0,10)===value;
+}
 export function parseSnapshot(raw: unknown): Snapshot {
   if (!raw || typeof raw !== "object") throw new Error("Invalid snapshot");
   const s = raw as Snapshot;
   if (s.version !== 1 || !Array.isArray(s.jobs) || s.jobs.length > 5000 ||
     !(s.generated_at === null ? s.jobs.length === 0 : typeof s.generated_at === "string" && Number.isFinite(Date.parse(s.generated_at)))) throw new Error("Invalid snapshot");
+  if (Object.keys(s).length !== 3) throw new Error("Invalid snapshot fields");
   const ids = new Set<string>();
   for (const j of s.jobs) {
     if (!j || typeof j.id !== "string" || !/^[a-f0-9]{32}$/.test(j.id) || ids.has(j.id) ||
@@ -22,7 +27,7 @@ export function parseSnapshot(raw: unknown): Snapshot {
       !text(j.location,600) || !j.location || !text(j.salary,120) || !["","full-time","part-time","contract","internship"].includes(j.employment_type) ||
       typeof j.remote !== "boolean" || !url(j.job_url) || !url(j.careers_url) ||
       typeof j.posted_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(j.posted_date) ||
-      !Number.isFinite(Date.parse(j.posted_date)) || typeof j.last_seen_at !== "string" || !Number.isFinite(Date.parse(j.last_seen_at))) throw new Error("Invalid listing");
+      !validDay(j.posted_date) || typeof j.last_seen_at !== "string" || !Number.isFinite(Date.parse(j.last_seen_at))) throw new Error("Invalid listing");
     ids.add(j.id);
   }
   return s;
@@ -46,5 +51,26 @@ export function filterJobs(jobs: Job[], f: Filters, saved: Set<string>, now: num
       (!f.remote || j.remote) && (!f.type || j.employment_type === f.type) &&
       (!f.salary || !!j.salary) && (!f.saved || saved.has(j.id)) &&
       (!f.days || Math.floor(now / 86400000) - Math.floor(Date.parse(j.posted_date) / 86400000) < Number(f.days));
+  });
+}
+
+export function compactLocation(location:string,remote:boolean):string {
+  const parts=[...new Set(location.split(/[;|]/).map(s=>s.trim()).filter(Boolean))];
+  if(parts.length<=2) return parts.join(" · ") || location;
+  if(remote && parts.every(p=>/remote|work at home|work from home/i.test(p)) &&
+     parts.every(p=>/united states|\busa\b|\bus\b/i.test(p))) return "Remote · United States";
+  return parts.slice(0,2).join(" · ") + " +" + (parts.length-2) + " locations";
+}
+export function preferenceTerms(value:string):string[] {
+  return [...new Set(value.toLowerCase().slice(0,160).split(/[,;\s]+/).map(t=>t.trim()).filter(t=>t.length>=2))].slice(0,12);
+}
+export function matchingTerms(job:Job,terms:string[]):string[] {
+  const words=new Set(job.title.toLowerCase().split(/[^a-z0-9+#.]+/).filter(Boolean));
+  return terms.filter(t=>words.has(t));
+}
+export function orderJobs(jobs:Job[], mode:"latest"|"relevant", terms:string[]):Job[] {
+  return [...jobs].sort((a,b)=>{
+    const score=mode==="relevant" ? matchingTerms(b,terms).length-matchingTerms(a,terms).length : 0;
+    return score || b.posted_date.localeCompare(a.posted_date) || a.id.localeCompare(b.id);
   });
 }

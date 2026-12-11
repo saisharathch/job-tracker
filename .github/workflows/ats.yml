@@ -144,7 +144,7 @@ jobs:
 
   public_board:
     needs: run
-    if: ${{ success() && github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' }}
+    if: ${{ success() && github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
     uses: ./.github/workflows/public-board-publish.yml
     secrets:
       SHEET_ID: ${{ secrets.SHEET_ID }}
