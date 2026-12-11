@@ -123,6 +123,13 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
+      - name: Audit employer listing link health
+        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        run: python -m tracker.link_health
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+
   mirror:
     # Invoke directly as a dependent job instead of relying on delivery of a
     # secondary workflow_run event. Failed/partial collection never publishes
