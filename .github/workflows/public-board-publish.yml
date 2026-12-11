@@ -1,7 +1,16 @@
 name: Publish public job board (opt-in)
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check readiness without building or publishing
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      dry_run:
+        type: boolean
+        default: false
     secrets:
       SHEET_ID:
         required: true
@@ -18,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,31 +37,47 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check public deployment readiness
+        id: preflight
+        env:
+          PUBLIC_ENABLED: ${{ vars.PUBLIC_BOARD_ENABLED }}
+          LISTINGS_ENABLED: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          SHEETS_CONFIGURED: ${{ secrets.SHEET_ID != '' && secrets.GOOGLE_CREDENTIALS != '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID }}
+        run: python -m scripts.public_deployment preflight
       - uses: actions/setup-node@v4
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         with:
           node-version: '22'
-      - if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+      - if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
         run: pip install -r requirements.txt
       - name: Install build and deploy tools
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         run: npm install --no-audit --no-fund --no-save --package-lock=false wrangler@4
       - name: Test the public export boundary (offline)
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         run: python -m unittest discover -s tests -p test_public_board.py -v
       - name: Export only approved fresh listings
-        if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+        if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
         run: python -m tracker.public_board
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
       - name: Verify directory-only mode contains no listing data
-        if: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED != 'true' }}
+        if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED != 'true' }}
         run: python -c 'import json; from pathlib import Path; assert json.loads(Path("website/frontend/public-board/public/jobs.json").read_text()) == {"version":1,"generated_at":None,"jobs":[]}'
       - name: Build separate public static site
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         run: npm run build:public
       - name: Check public build boundary
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         run: python scripts/check_public_build.py
       - name: Deploy only public output
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
@@ -63,3 +88,8 @@ jobs:
           : "${CLOUDFLARE_ACCOUNT_ID:?Configure public board account ID}"
           test -f public-board/dist/jobs.json
           ./node_modules/.bin/wrangler pages deploy public-board/dist --project-name job-tracker-public --branch main
+      - name: Verify production public website
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
+        env:
+          PUBLIC_BOARD_URL: ${{ steps.preflight.outputs.url }}
+        run: python -m scripts.public_deployment verify
