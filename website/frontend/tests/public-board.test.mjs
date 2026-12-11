@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseSnapshot,freshJobs,filterJobs} from "../public-board/src/model.ts";
+import {parseSnapshot,freshJobs,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs} from "../public-board/src/model.ts";
+import {employers,searchEmployers} from "../public-board/src/directory.ts";
 const now=Date.parse("2026-12-10T15:00:00Z");
 const job={id:"a".repeat(32), company:"Example",title:"Software Engineer",location:"Chicago, IL",
   posted_date:"2026-12-09",last_seen_at:"2026-12-10T13:00:00Z",job_url:"https://careers.example.com/jobs/123",
@@ -28,4 +29,27 @@ test("combined filters and local bookmarks",()=>{
   assert.equal(filterJobs([job],{...filters,search:"software chicago",remote:true,salary:true,type:"full-time",saved:true},saved,now).length,1);
   assert.equal(filterJobs([job],{...filters,days:"1"},saved,now).length,0);
   assert.equal(filterJobs([job],{...filters,saved:true},new Set(),now).length,0);
+});
+
+test("company directory remains independent of the snapshot",()=>{
+  assert.equal(employers.length,15);
+  assert.equal(searchEmployers("WALMART")[0].url,"https://careers.walmart.com/us/en/home");
+  assert.ok(employers.every(e=>new URL(e.url).protocol==="https:"));
+});
+test("compact locations without losing mixed-location evidence",()=>{
+  assert.equal(compactLocation("Work at Home, Texas, United States; Work at Home, Ohio, United States; Remote, USA",true),"Remote · United States");
+  assert.equal(compactLocation("Austin; Chicago; Toronto",true),"Austin · Chicago +1 locations");
+  assert.equal(compactLocation("Austin; Austin",false),"Austin");
+});
+test("title-only keyword relevance is deterministic and does not rank substrings",()=>{
+  const terms=preferenceTerms("react, Java, JAVA");
+  const frontend={...job,id:"b".repeat(32),title:"React Engineer"};
+  const javaScript={...job,id:"c".repeat(32),title:"JavaScript Engineer"};
+  assert.deepEqual(matchingTerms(frontend,terms),["react"]);
+  assert.deepEqual(matchingTerms(javaScript,terms),[]);
+  assert.equal(orderJobs([job,frontend,javaScript],"relevant",terms)[0].id,frontend.id);
+});
+test("invalid calendar dates and extra root properties fail closed",()=>{
+  assert.throws(()=>parseSnapshot({...snapshot,private:"data"}));
+  assert.throws(()=>parseSnapshot({...snapshot,jobs:[{...job,posted_date:"2026-02-30"}]}));
 });

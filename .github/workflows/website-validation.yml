@@ -75,6 +75,8 @@ jobs:
         working-directory: website/frontend
       - run: npm run build:public
         working-directory: website/frontend
+      - name: Validate standalone public deployment output
+        run: python scripts/check_public_build.py
       - name: Enforce JavaScript bundle budget
         run: python scripts/check_bundle.py
       - run: npm install --no-audit --no-fund
