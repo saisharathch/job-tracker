@@ -454,3 +454,10 @@ unapproved and unsafe URLs, excludes account data, tracking notes, private IDs,
 resume matching, recruiters and descriptions, and fails closed for missing
 approved worksheets. Public user accounts and per-user application tracking
 are not part of this release.
+
+
+### Employer listing link health (Phase 66)
+
+The six-hour ATS run also performs a rotating, advisory audit of exact native Greenhouse, Lever, Ashby and SmartRecruiters requisition links for currently eligible listings. It uses existing GitHub Actions and Google Sheets (no new secrets, services or paid API). Each pass checks at most 12 listings, three per host and 18 total HTTP requests including robots.txt, with no redirect following. Unsupported custom URLs are counted but not fetched; Walmart retains its dedicated official-careers verification pipeline.
+
+See the **Job Link Health** generated worksheet and **Audit employer listing link health** Action step summary for coverage and outcomes. A successful HTTP response indicates reachability, not proof that a vacancy remains open. Two 404/410 observations on the exact same URL at least six hours apart flag a review; rate limits, access failures, redirects and robots restrictions do not imply that a job closed. No source listing, application, or website UI is modified by this audit. Coverage is gradual, not a full scan every six hours. Audit failures are advisory and do not block the main data publication.
