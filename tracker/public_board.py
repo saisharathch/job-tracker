@@ -1,12 +1,15 @@
 """Opt-in, read-only public listing export. Never serialize private rows wholesale."""
+from collections import Counter
 import hashlib
 import json
+import os
 import re
 import tempfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
-from .link_health import listing_url as native_listing_url, HEADERS as LINK_HEADERS
+from .link_health import listing_url as native_listing_url, HEADERS as LINK_HEADERS, HOSTS as NATIVE_HOSTS
+from .discovery_audit import AUDIT_HEADERS
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "website/public-board-sources.json"
@@ -83,6 +86,9 @@ def export_row(row, approval, now):
     # Only known native ATS identity may remove recognized tracking parameters.
     url = native_listing_url(row) or raw_url
     actual = safe_url(url)
+    # Never accept a native ATS path whose board or requisition conflicts with its key.
+    if actual and actual.netloc in {host for hosts in NATIVE_HOSTS.values() for host in hosts} and not native_listing_url(row):
+        return None
     prefix = safe_url(approval["listing_prefix"])
     if not actual or actual.netloc != prefix.netloc or not actual.path.startswith(prefix.path) or actual.path == prefix.path:
         return None
@@ -123,9 +129,82 @@ def reviewed_links(values, now):
     return result
 
 
+def collection_evidence(sources, registry, audit, now):
+    """A current complete direct-board run must agree with the enabled registry.
+
+    Indexed/cached/custom observations do not yet provide this run identity.
+    Withhold those sources from the public catalog; private discovery is unchanged.
+    """
+    if not audit or audit[0] != AUDIT_HEADERS:
+        raise ValueError("Public collection evidence header mismatch")
+    registered, duplicates = {}, set()
+    for company in registry:
+        name = company.get("company")
+        if name in registered:
+            duplicates.add(name)
+        registered[name] = company
+    observed, repeated = {}, set()
+    for raw in audit[1:]:
+        if not any(raw):
+            continue
+        row = dict(zip(AUDIT_HEADERS, raw))
+        name = row.get("company")
+        if name in observed:
+            repeated.add(name)
+        observed[name] = row
+    ready, counts = {}, Counter()
+    for name, approval in sources.items():
+        source = approval["source"]
+        configured = registered.get(name, {})
+        row = observed.get(name, {})
+        seen = timestamp(row.get("run_utc"))
+        if source not in NATIVE_HOSTS:
+            counts["unsupported"] += 1
+        elif name in duplicates or name in repeated:
+            counts["ambiguous"] += 1
+        elif not configured.get("enabled") or configured.get("ats_type") != source or not configured.get("board_token"):
+            counts["not_enabled_or_mismatched"] += 1
+        elif (row.get("ats") != source or not seen or not timedelta(0) <= now - seen <= MAX_AGE
+              or row.get("collection_status") not in ("Collected", "No records returned")
+              or row.get("coverage_note") != "Adapter marked complete; not independent website reconciliation"
+              or row.get("error", "").strip()):
+            counts["no_current_complete_run"] += 1
+        else:
+            counts["ready"] += 1
+            if row.get("collection_status") == "Collected":
+                ready[name] = (source, configured["board_token"], seen)
+            else:
+                counts["complete_empty"] += 1
+    return ready, counts
+
+
+def verified_batches(batches, evidence, counts):
+    """Only rows observed in the exact accepted collection generation may export."""
+    for name, values in batches:
+        if not values or not {"job_key", "source", "last_seen", "job_url"}.issubset(values[0]):
+            raise ValueError("Public evidence row schema mismatch")
+        header = values[0]
+        accepted = [header]
+        for raw in values[1:]:
+            if not any(raw):
+                continue
+            row = dict(zip(header, raw))
+            run = evidence.get(name)
+            if run:
+                source, board, seen = run
+                if (row.get("source") == source and timestamp(row.get("last_seen")) == seen
+                        and row.get("job_key", "").startswith(f"{source}:{board}:")
+                        and native_listing_url(row)):
+                    accepted.append(raw)
+                    continue
+            counts["rows_without_current_evidence"] += 1
+        yield name, accepted
+
+
 def snapshot(sources, batches, now, held=()):
     jobs, received, conflicts = {}, set(), set()
-    held = set(held)
+    # A broken exact destination must not reappear via a duplicate key.
+    held_urls = {url for _, url in held}
     for name, values in batches:
         if name not in sources or name in received or not values:
             raise ValueError("Unexpected public source response")
@@ -138,7 +217,7 @@ def snapshot(sources, batches, now, held=()):
         for fields in values[1:]:
             row = dict(zip(headers, fields))
             job = export_row(row, sources[name], now)
-            if not job or (row.get("job_key"), job["job_url"]) in held:
+            if not job or job["job_url"] in held_urls:
                 continue
             key = job["id"]
             previous = jobs.get(key)
@@ -171,7 +250,12 @@ def main():
         raise ValueError("Approved company worksheet missing")
     now = datetime.now(timezone.utc)
     held = reviewed_links(tabs["Job Link Health"].get_all_values(), now) if "Job Link Health" in tabs else set()
-    data = snapshot(sources, sheet.company_values(sh, tabs, sources), now, held)
+    if "Discovery Audit" not in tabs or "Companies" not in tabs:
+        raise ValueError("Public collection evidence worksheets missing")
+    evidence, counts = collection_evidence(sources, sheet.read_companies(tabs["Companies"]),
+                                            tabs["Discovery Audit"].get_all_values(), now)
+    batches = verified_batches(sheet.company_values(sh, tabs, sources), evidence, counts)
+    data = snapshot(sources, batches, now, held)
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     if len(payload.encode()) > 2_000_000:
         raise ValueError("Public snapshot exceeds byte budget")
@@ -179,7 +263,16 @@ def main():
         tmp.write(payload + "\n")
         path = Path(tmp.name)
     path.replace(OUTPUT)
-    print(f"Public snapshot prepared: {len(data['jobs'])} eligible listings")
+    message = (f"Public snapshot prepared: {len(data['jobs'])} eligible listings; "
+               f"approved employers={len(sources)}, current complete runs={counts['ready']}, "
+               f"unsupported sources={counts['unsupported']}, ambiguous={counts['ambiguous']}, "
+               f"disabled or mismatched={counts['not_enabled_or_mismatched']}, "
+               f"no current complete run={counts['no_current_complete_run']}, "
+               f"rows without current evidence={counts['rows_without_current_evidence']}.")
+    print(message, flush=True)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("\n### Public listing quality\n\n" + message + "\n")
 
 
 if __name__ == "__main__":

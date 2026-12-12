@@ -463,6 +463,8 @@ The six-hour ATS run also performs a rotating, advisory audit of exact native Gr
 See the **Job Link Health** generated worksheet and **Audit employer listing link health** Action step summary for coverage and outcomes. A successful HTTP response indicates reachability, not proof that a vacancy remains open. Two 404/410 observations on the exact same URL at least six hours apart flag a review; rate limits, access failures, redirects and robots restrictions do not imply that a job closed. No source listing, application, or website UI is modified by this audit. Coverage is gradual, not a full scan every six hours. Audit failures are advisory and do not block the main data publication.
 
 
+Public listing generation requirements: [Phase 75 public data quality](website/PUBLIC_DATA_QUALITY.md).
+
 ## Phases 67–73 — Public launch and reliability
 
 The private workspace remains unchanged and authenticated. The public site has a separate build and does not call Render, Supabase, Sheets, or the private API from the browser. It includes a searchable link-only directory of 15 employer career pages, even when no listing data is published, optional on-device title-keyword ranking (not a resume fit score), saved jobs, accessible controls, and compact expandable locations. No public accounts or resume uploads are introduced.
