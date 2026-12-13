@@ -52,3 +52,47 @@ test("empty public snapshot offers official company careers without private API"
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(requests.every(url=>url.startsWith(origin+"/"))).toBe(true);
 });
+
+test("v2 search filters, details, local preferences and theme work on mobile",async({page})=>{
+ const data=fixture();data.version=2;Object.assign(data.jobs[0],{skills:["React","Java"],sponsorship:"stated",level:"Senior"});
+ await page.route("**/jobs.json",r=>r.fulfill({json:data}));
+ await page.setViewportSize({width:375,height:760});
+ await page.emulateMedia({colorScheme:"light"});
+ await page.goto(origin);
+ await expect(page.getByRole("heading",{name:"Software Engineer"})).toBeVisible();
+ await page.getByRole("textbox",{name:"Search jobs"}).fill("React");
+ await page.getByRole("button",{name:"More filters"}).click();
+ // The visible label wraps the native select, whose option text is included
+ // by exact label-text matching. Use its actual accessible combobox name.
+ const employment=page.getByRole("combobox",{name:"Employment type",exact:true});
+ await expect(employment).toBeVisible();
+ await employment.selectOption("full-time");
+ await expect(employment).toHaveValue("full-time");
+ await page.getByRole("checkbox",{name:"Sponsorship stated"}).check();
+ await page.getByRole("button",{name:"Save search",exact:true}).click();
+ await page.getByRole("button",{name:"Software Engineer",exact:true}).click();
+ await expect(page.getByRole("region",{name:"Job details"})).toContainText("Available (stated");
+ await expect(page).toHaveURL(/#job=a{32}$/);
+ await page.reload();
+ await expect(page.getByRole("region",{name:"Job details"})).toContainText("React, Java");
+ await page.getByRole("button",{name:"Close job details"}).click();
+ await page.getByRole("button",{name:"Recently viewed",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Software Engineer"})).toBeVisible();
+ await page.getByRole("button",{name:"Use dark mode"}).click();
+ await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+ await page.reload();
+ await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+ await page.getByRole("button",{name:"More filters"}).click();
+ await page.getByRole("button",{name:"Use saved search"}).click();
+ await expect(page.getByRole("textbox",{name:"Search jobs"})).toHaveValue("React");
+ await expect(page.getByRole("combobox",{name:"Employment type",exact:true})).toHaveValue("full-time");
+ await expect(page.getByRole("checkbox",{name:"Sponsorship stated"})).toBeChecked();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+test("expired shared job cannot expose the listing",async({page})=>{
+ const data=fixture();data.generated_at="2020-01-01T00:00:00Z";
+ await page.route("**/jobs.json",r=>r.fulfill({json:data}));
+ await page.goto(origin+"/#job="+data.jobs[0].id);
+ await expect(page.getByText("This opportunity is no longer available here")).toBeVisible();
+ await expect(page.getByRole("link",{name:"Official listing"})).toHaveCount(0);
+});

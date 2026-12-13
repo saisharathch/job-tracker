@@ -485,3 +485,25 @@ The Actions summary also reports employers with no successful collection or a su
 Run **Publish public job board (opt-in)** on main with `dry_run` selected to check the configured account, token, dedicated Direct Upload project, production branch and (if enabled) employer approval configuration without uploading or building. With publishing disabled and no dry run, the workflow reports that publishing is disabled instead of silently skipping. The public deployment must not target the existing private Pages project.
 
 Normal publishing now verifies the actual project hostname using the Cloudflare Pages project API before installing build tools or accessing Sheets. After Wrangler uploads the validated separate static build, the same workflow performs bounded, credential-free checks of the live HTML, jobs JSON, robots.txt and generated assets. The deployed files must match the build and the root must include the required security headers. A mismatch or failed readback fails the workflow; consult the summary for the verified production URL or a sanitized reason. A failed readback does not roll back an already uploaded deployment. No new secrets, paid APIs or services are needed; existing public directory/listing opt-ins still apply.
+
+## Phases 76–83 — Public discovery and growth
+
+The independent public board now has a simplified mobile-first search layout, a
+50-entry link-only employer directory grouped by industry, official career
+links, shareable current-job details, salary period/range and evidence-based
+workplace, employment, skill, seniority and visa sponsorship filters. Saved
+jobs, one saved search, recent job IDs and theme preferences remain entirely
+in local browser storage. A browser install manifest and local icons are served;
+job data is deliberately not cached for offline use. No public account, analytics,
+external favicon requests, private API, or new paid services are required.
+
+The approved export now uses version 2 with fixed technology labels, title-derived
+seniority where stated, and categorical sponsorship evidence; it does not
+export resume matches, personal notes, descriptions or applications. Version 1
+snapshots and the empty directory placeholder remain readable. The generation
+and per-row eight-hour freshness rules remain enforced. Existing successful
+three-hour direct-collection publication is unchanged; the new daily public-only
+health workflow checks the deployed mode, snapshot freshness and indexing state.
+
+See [public launch and deployment checks](website/PUBLIC_LAUNCH_CHECKLIST.md).
+Public directory links are not approvals to redistribute individual jobs.

@@ -1,28 +1,61 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {ArrowUpRight, Bookmark, BriefcaseBusiness, Search, MapPin} from "lucide-react";
-import {parseSnapshot, freshJobs, filterJobs, EIGHT_HOURS, compactLocation, preferenceTerms, matchingTerms, orderJobs} from "./model";
-import type {Snapshot, Filters} from "./model";
-import {searchEmployers} from "./directory";
+import {ArrowUpRight, Bookmark, BriefcaseBusiness, Search, MapPin, SlidersHorizontal, Moon, Sun, Share2, X} from "lucide-react";
+import {parseSnapshot, freshJobs, filterJobs, EIGHT_HOURS, compactLocation, preferenceTerms, matchingTerms, orderJobs,
+  initialFilters, readFilters, jobIdFromHash, workplace, LEVELS, TYPES, SKILLS} from "./model";
+import type {Snapshot, Filters, Job} from "./model";
+import {searchEmployers, categories} from "./directory";
 import "./style.css";
 
-const initial: Filters = {search:"",company:"",remote:false,type:"",salary:false,days:"",saved:false};
 const storageKey = "job-tracker-public-saved-v1";
-function readSaved(): Set<string> {
-  try { const ids: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]"); return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && /^[a-f0-9]{32}$/.test(id)).slice(0,5000) : []); } catch { return new Set(); }
+const recentKey = "job-tracker-public-recent-v1";
+const preferencesKey = "job-tracker-public-filters-v1";
+const themeKey="job-tracker-public-theme";
+function readStorage(key:string):unknown {
+  try {return JSON.parse(localStorage.getItem(key)||"null");} catch {return null;}
 }
+function writeStorage(key:string,value:unknown) {
+  try {localStorage.setItem(key,JSON.stringify(value));} catch {/* Browser storage may be unavailable. */}
+}
+function readIds(key:string,limit:number):string[] {
+  const ids=readStorage(key);
+  return Array.isArray(ids)?[...new Set(ids.filter((id):id is string=>typeof id==="string"&&/^[a-f0-9]{32}$/.test(id)))].slice(0,limit):[];
+}
+const workLabels={remote:"Remote",hybrid:"Hybrid",onsite:"On-site",unknown:""};
+const typeLabel=(type:string)=>type?type[0].toUpperCase()+type.slice(1):"";
+const posted=(day:string,now:number)=>{
+  const age=Math.floor(now/86400000)-Math.floor(Date.parse(day)/86400000);
+  return age===0?"Today":age===1?"Yesterday":age+" days ago";
+};
 function App() {
   const [snapshot,setSnapshot] = useState<Snapshot|null>(null);
   const [failed,setFailed] = useState(false);
   const [now,setNow] = useState(Date.now);
-  const [filters,setFilters] = useState(initial);
-  const [saved,setSaved] = useState(readSaved);
+  const [filters,setFilters] = useState<Filters>(()=>({...initialFilters}));
+  const [savedSearch,setSavedSearch]=useState<Filters|null>(()=>{const raw=readStorage(preferencesKey);return raw?readFilters(raw):null;});
+  const [saved,setSaved] = useState(()=>new Set(readIds(storageKey,5000)));
+  const [recent,setRecent]=useState(()=>readIds(recentKey,30));
   const [limit,setLimit] = useState(30);
-  const [view,setView] = useState<"jobs"|"companies">("jobs");
+  const [view,setView] = useState<"jobs"|"companies"|"recent">("jobs");
   const [companySearch,setCompanySearch] = useState("");
+  const [category,setCategory]=useState("");
   const [preference,setPreference] = useState("");
   const [sort,setSort] = useState<"latest"|"relevant">("latest");
+  const [advanced,setAdvanced]=useState(false);
+  const [selectedId,setSelectedId]=useState(()=>jobIdFromHash(location.hash));
+  const [shareValue,setShareValue]=useState("");
+  const [notice,setNotice]=useState("");
+  const [theme,setTheme]=useState<"light"|"dark">(()=> {
+    const savedTheme=readStorage(themeKey);
+    return savedTheme==="dark"||savedTheme==="light"?savedTheme:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+  });
   const terms = useMemo(()=>preferenceTerms(preference),[preference]);
+  useEffect(()=>{document.documentElement.dataset.theme=theme;writeStorage(themeKey,theme);},[theme]);
+  useEffect(()=>{
+    const changed=()=>{setSelectedId(jobIdFromHash(location.hash));setShareValue("");setNotice("");};
+    window.addEventListener("hashchange",changed);
+    return ()=>window.removeEventListener("hashchange",changed);
+  },[]);
   useEffect(() => {
     let active = true; let controller: AbortController | undefined;
     const refresh = async () => {
@@ -38,52 +71,122 @@ function App() {
       finally {window.clearTimeout(timeout); }
     };
     void refresh();
-    const timer = window.setInterval(()=>{setNow(Date.now()); if(document.visibilityState==="visible") void refresh();},300000);
+    // Age results every minute even between network refreshes, and immediately
+    // after returning to the tab. Only the public same-origin JSON is fetched.
+    const age = window.setInterval(()=>setNow(Date.now()),60000);
+    const timer = window.setInterval(()=>{if(document.visibilityState==="visible") void refresh();},300000);
+    const visibility=()=>{if(document.visibilityState==="visible")void refresh();};
+    document.addEventListener("visibilitychange",visibility);
     window.addEventListener("focus",refresh);
-    return () => {active=false;controller?.abort();clearInterval(timer);window.removeEventListener("focus",refresh);};
+    return () => {active=false;controller?.abort();clearInterval(timer);clearInterval(age);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",visibility);};
   },[]);
   const update = (patch: Partial<Filters>) => {setFilters(old=>({...old,...patch}));setLimit(30);};
   const toggle = (id: string) => {
-    const next = new Set(saved); if (next.has(id)) next.delete(id); else next.add(id);
-    setSaved(next);try {localStorage.setItem(storageKey,JSON.stringify([...next]));} catch {/* browser storage unavailable */}
+    const next = new Set(saved); if (next.has(id)) next.delete(id); else if(next.size<5000)next.add(id);
+    setSaved(next);writeStorage(storageKey,[...next]);
+  };
+  const markViewed=(id:string)=>{setRecent(old=>{const next=[id,...old.filter(x=>x!==id)].slice(0,30);writeStorage(recentKey,next);return next;});};
+  const selectJob=(id:string)=>{location.hash="job="+id;setSelectedId(id);markViewed(id);setShareValue("");setNotice("");};
+  const closeJob=()=>{
+    const trigger=selectedId?document.getElementById("job-title-"+selectedId):null;
+    history.replaceState(null,"",location.pathname+location.search);setSelectedId("");setShareValue("");setNotice("");
+    trigger?.focus({preventScroll:true});
+  };
+  const share=async(id:string)=>{
+    const value=location.origin+"/#job="+id;
+    try {await navigator.clipboard.writeText(value);setNotice("Job link copied.");setShareValue("");}
+    catch {setShareValue(value);setNotice("Copy the job link below.");}
   };
   const jobs = useMemo(()=>snapshot ? freshJobs(snapshot,now) : [],[snapshot,now]);
   const companies = useMemo(()=>[...new Set(jobs.map(j=>j.company))].sort(),[jobs]);
-  const visible = useMemo(()=>orderJobs(filterJobs(jobs,filters,saved,now),sort,terms),[jobs,filters,saved,now,sort,terms]);
+  const currentById=useMemo(()=>new Map(jobs.map(j=>[j.id,j])),[jobs]);
+  const selected=currentById.get(selectedId);
+  useEffect(()=>{
+    if(selectedId&&selected) {
+      markViewed(selectedId);
+      const panel=document.getElementById("job-detail");
+      panel?.focus({preventScroll:true});
+      panel?.scrollIntoView({block:"start"});
+    }
+  },[selectedId,!!selected]);
+  const filtered=useMemo(()=>orderJobs(filterJobs(jobs,filters,saved,now),sort,terms),[jobs,filters,saved,now,sort,terms]);
+  const visible=view==="recent"?recent.flatMap(id=>{const j=currentById.get(id);return j?[j]:[];}):filtered;
   const generated = snapshot?.generated_at ? Date.parse(snapshot.generated_at) : NaN;
   const isCurrent = Number.isFinite(generated) && generated <= now && now-generated <= EIGHT_HOURS;
+  const directory=useMemo(()=>searchEmployers(companySearch,category),[companySearch,category]);
+  const countByCompany=useMemo(()=>{const counts=new Map<string,number>();for(const j of jobs)counts.set(j.company,(counts.get(j.company)||0)+1);return counts;},[jobs]);
+  const clear=()=>{setFilters({...initialFilters,saved:filters.saved});setLimit(30);setPreference("");setSort("latest");};
+  const browseJobs=()=>{setView("jobs");update({saved:false});};
+  const card=(j:Job)=><article key={j.id} className="job">
+    <div className="initials" aria-hidden="true">{j.company.slice(0,2).toUpperCase()}</div>
+    <div className="jobbody">
+      <h3><button className="title-button" id={"job-title-"+j.id} onClick={()=>selectJob(j.id)}>{j.title}</button></h3>
+      <a className="company" href={j.careers_url} target="_blank" rel="noopener noreferrer">{j.company} <ArrowUpRight size={13}/></a>
+      <p className="location"><MapPin size={15}/><span>{compactLocation(j.location,j.remote)}</span></p>
+      <div className="tags">{workLabels[workplace(j)]&&<span>{workLabels[workplace(j)]}</span>}{j.employment_type&&<span>{typeLabel(j.employment_type)}</span>}{j.salary&&<span>{j.salary}</span>}{j.sponsorship==="stated"&&<span>Sponsorship stated</span>}</div>
+      {!!j.skills?.length&&<p className="skills">{j.skills.slice(0,6).join(" · ")}{j.skills.length>6?" · +"+(j.skills.length-6):""}</p>}
+      {sort==="relevant"&&matchingTerms(j,terms).length>0&&<p className="skills">Title matches: {matchingTerms(j,terms).join(", ")}</p>}
+      <p className="date"><time dateTime={j.posted_date} title={j.posted_date}>{posted(j.posted_date,now)}</time>{j.level?" · "+j.level:""}</p>
+    </div>
+    <div className="actions"><button className="icon-button" aria-label={(saved.has(j.id)?"Remove saved ":"Save ")+j.title} aria-pressed={saved.has(j.id)} onClick={()=>toggle(j.id)}><Bookmark size={19} fill={saved.has(j.id)?"currentColor":"none"}/></button>
+      <a className="apply" href={j.job_url} onClick={()=>markViewed(j.id)} target="_blank" rel="noopener noreferrer">View job <ArrowUpRight size={16}/></a></div>
+  </article>;
   return <>
-    <a className="skip" href="#main">Skip to content</a><header><div className="nav"><div className="brand"><span className="mark"><BriefcaseBusiness size={21}/></span> Job Tracker</div>
-      <button className="saved" aria-pressed={filters.saved} onClick={()=>{setView("jobs");update({saved:!filters.saved});}}><Bookmark size={18}/> {filters.saved ? "All jobs" : "Saved jobs"}</button></div></header>
+    <a className="skip" href="#main">Skip to content</a><header><div className="nav">
+      <a className="brand" href="/" aria-label="Job Tracker home"><span className="mark"><BriefcaseBusiness size={22}/></span>Job Tracker</a>
+      <nav aria-label="Main navigation"><button className="nav-link" onClick={()=>{setView("companies");closeJob();}}>Companies</button>
+      <button className="saved" aria-pressed={filters.saved&&view==="jobs"} onClick={()=>{setView("jobs");closeJob();setFilters({...initialFilters,saved:!(filters.saved&&view==="jobs")});setLimit(30);}}><Bookmark size={18}/> {filters.saved&&view==="jobs"?"All jobs":"Saved jobs"}</button>
+      <button className="icon-button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button></nav>
+    </div></header>
     <main id="main">
-      <section className="hero"><p className="eyebrow">Software careers</p><h1>Find your next opportunity.</h1>
-      <p>Find software roles and explore official employer career pages. No account needed.</p>
-      <div className="tabs" aria-label="Browse"><button aria-pressed={view==="jobs"} onClick={()=>setView("jobs")}>Job listings</button><button aria-pressed={view==="companies"} onClick={()=>setView("companies")}>Company careers</button></div>
-      {view==="jobs"&&<label className="search"><Search size={22}/><input aria-label="Search jobs" placeholder="Job title, company or location" value={filters.search} onChange={e=>update({search:e.target.value})}/></label>}</section>
-      {view==="companies" ? <section aria-labelledby="directory-title"><h2 id="directory-title">Official company career pages</h2><p>Visit employers directly for current openings. This directory does not claim that every employer is hiring.</p><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>setCompanySearch(e.target.value)}/></label><div className="directory">{searchEmployers(companySearch).map(e=><a key={e.name} href={e.url} target="_blank" rel="noopener noreferrer"><span>{e.name}</span><ArrowUpRight size={17}/></a>)}</div>{!searchEmployers(companySearch).length&&<p role="status">No companies found.</p>}</section> : <>
-      {isCurrent && jobs.length>0 && <><details className="preferences"><summary>Personalize job order (optional)</summary><label>Job title keywords<input value={preference} maxLength={160} placeholder="e.g. frontend, backend, React" onChange={e=>{setPreference(e.target.value);setSort("relevant");setLimit(30);}}/></label><p>Uses title keywords only, not resume qualifications. Your input stays in this page.</p><label>Sort by<select value={sort} onChange={e=>{setSort(e.target.value==="relevant"?"relevant":"latest");setLimit(30);}}><option value="latest">Newest first</option><option value="relevant">Title keyword relevance</option></select></label></details>
-      <div className="filters">
-        <label><span>Company</span><select value={filters.company} onChange={e=>update({company:e.target.value})}><option value="">All companies</option>{companies.map(c=><option key={c}>{c}</option>)}</select></label>
-        <label><span>Date posted</span><select value={filters.days} onChange={e=>update({days:e.target.value})}><option value="">Last 30 days</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option></select></label>
-        <label><span>Employment type</span><select value={filters.type} onChange={e=>update({type:e.target.value})}><option value="">Any type</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="contract">Contract</option><option value="internship">Internship</option></select></label>
-        <label className="check"><input type="checkbox" checked={filters.remote} onChange={e=>update({remote:e.target.checked})}/> Remote</label>
-        <label className="check"><input type="checkbox" checked={filters.salary} onChange={e=>update({salary:e.target.checked})}/> Salary disclosed</label>
-        <button className="clear" onClick={()=>{setFilters(initial);setLimit(30);}}>Clear filters</button>
-      </div></>}
-      <div className="results"><h2>{filters.saved?"Saved opportunities":"Latest opportunities"}</h2><span aria-live="polite">{isCurrent ? `${visible.length} jobs` : ""}</span></div>
-      {!isCurrent ? <div className="empty" role="status"><strong>{!snapshot&&!failed?"Loading opportunities…":"Explore employers directly"}</strong><p>{snapshot?.generated_at||failed?"A current listing update is unavailable. Visit the official company pages in the meantime.":"Individual job listings are not published yet. Browse the official company career pages for openings."}</p><button className="more" onClick={()=>setView("companies")}>Browse company careers</button></div> : <>
-        <p className="updated">Updated {new Date(generated).toLocaleString()} {failed?"· Refresh temporarily unavailable":""} · Employer posting dates shown below</p>
-        {!visible.length && <div className="empty">No current jobs match your filters.</div>}
-        <div className="list">{visible.slice(0,limit).map(j=><article key={j.id} className="job">
-          <div className="initials" aria-hidden="true">{j.company.slice(0,2).toUpperCase()}</div>
-          <div className="jobbody"><h3>{j.title}</h3><a className="company" href={j.careers_url} target="_blank" rel="noopener noreferrer">{j.company} <ArrowUpRight size={13}/></a>
-          <p className="location"><MapPin size={15}/><span>{compactLocation(j.location,j.remote)}</span></p>{compactLocation(j.location,j.remote)!==j.location&&<details className="location-detail"><summary>All locations</summary><p>{j.location}</p></details>}<div className="tags">{sort==="relevant"&&matchingTerms(j,terms).length>0&&<span>Title matches: {matchingTerms(j,terms).join(", ")}</span>}{j.remote&&<span>Remote</span>}{j.employment_type&&<span>{j.employment_type}</span>}{j.salary&&<span>{j.salary}</span>}</div><p className="date">Posted {j.posted_date}</p></div>
-          <div className="actions"><button className="save" aria-label={(saved.has(j.id)?"Remove saved ":"Save ")+j.title} aria-pressed={saved.has(j.id)} onClick={()=>toggle(j.id)}><Bookmark size={19} fill={saved.has(j.id)?"currentColor":"none"}/></button><a className="apply" href={j.job_url} target="_blank" rel="noopener noreferrer">View job <ArrowUpRight size={16}/></a></div>
-        </article>)}</div>
-        {visible.length>limit&&<button className="more" onClick={()=>setLimit(n=>n+30)}>Show more jobs</button>}
+      <section className="hero"><h1>Find your next opportunity.</h1><p>Explore software engineering jobs and apply directly with employers.</p>
+        <div className="tabs" aria-label="Browse"><button aria-pressed={view==="jobs"} onClick={()=>{browseJobs();closeJob();}}>Job listings</button><button aria-pressed={view==="companies"} onClick={()=>{setView("companies");closeJob();}}>Company careers</button><button aria-pressed={view==="recent"} onClick={()=>{setView("recent");closeJob();}}>Recently viewed</button></div>
+        {view==="jobs"&&<label className="search"><Search size={22}/><input aria-label="Search jobs" placeholder="Job title, company, skill or location" maxLength={160} value={filters.search} onChange={e=>update({search:e.target.value})}/>{filters.search&&<button className="icon-button" aria-label="Clear search" onClick={()=>update({search:""})}><X size={17}/></button>}</label>}
+      </section>
+      {selectedId&&<section className="detail" id="job-detail" tabIndex={-1} aria-label="Job details" aria-live="polite">
+        <button className="icon-button close" aria-label="Close job details" onClick={closeJob}><X size={20}/></button>
+        {selected?<><h2>{selected.title}</h2><a className="company" href={selected.careers_url} target="_blank" rel="noopener noreferrer">{selected.company}<ArrowUpRight size={14}/></a>
+          <p>{selected.location}</p><dl><dt>Date posted (UTC)</dt><dd>{selected.posted_date}</dd><dt>Employment type</dt><dd>{typeLabel(selected.employment_type)||"Not specified"}</dd><dt>Work arrangement</dt><dd>{workLabels[workplace(selected)]||"Not specified"}</dd><dt>Salary</dt><dd>{selected.salary||"Not specified"}</dd><dt>Visa sponsorship</dt><dd>{selected.sponsorship==="stated"?"Available (stated; confirm with employer)":selected.sponsorship==="unavailable"?"Not available (stated)":"Not specified"}</dd><dt>Seniority</dt><dd>{selected.level||"Not specified"}</dd><dt>Technologies mentioned</dt><dd>{selected.skills?.join(", ")||"Not specified"}</dd></dl>
+          <p className="muted">Read the complete job description and confirm requirements on the employer site.</p>
+          <div className="detail-actions"><a className="apply" href={selected.job_url} target="_blank" rel="noopener noreferrer" onClick={()=>markViewed(selected.id)}>Official listing <ArrowUpRight size={16}/></a><button className="secondary" onClick={()=>toggle(selected.id)}><Bookmark size={17}/>{saved.has(selected.id)?"Remove saved":"Save job"}</button><button className="secondary" onClick={()=>void share(selected.id)}><Share2 size={17}/> Share job</button></div>
+          {shareValue&&<label className="share-label">Share link<input readOnly value={shareValue} onFocus={e=>e.currentTarget.select()}/></label>}{notice&&<p role="status">{notice}</p>}
+        </>:<><h2>{!snapshot&&!failed?"Checking this opportunity…":"This opportunity is no longer available here"}</h2><p>Browse current jobs or visit official company career pages.</p></>}
+      </section>}
+      {view==="companies"?<section aria-labelledby="directory-title"><div className="results"><h2 id="directory-title">Official company career pages</h2><span>{directory.length} {directory.length===1?"company":"companies"}</span></div>
+        <div className="directory-tools"><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>setCompanySearch(e.target.value)}/></label><label><span className="sr-only">Industry</span><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All industries</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label></div>
+        <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div></article>)}</div>
+        {!directory.length&&<p role="status">No companies found.</p>}</section>:<>
+      {view==="jobs"&&isCurrent&&jobs.length>0&&<>
+        <div className="filters">
+          <label><span>Company</span><select value={filters.company} onChange={e=>update({company:e.target.value})}><option value="">All companies</option>{filters.company&&!companies.includes(filters.company)&&<option>{filters.company}</option>}{companies.map(c=><option key={c}>{c}</option>)}</select></label>
+          <label><span>Date posted (UTC)</span><select value={filters.days} onChange={e=>update({days:e.target.value})}><option value="">Last 30 days</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option></select></label>
+          <label><span>Work arrangement</span><select value={filters.workplace} onChange={e=>update({workplace:e.target.value,remote:false})}><option value="">Any arrangement</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select></label>
+          <button className="secondary" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><SlidersHorizontal size={18}/> More filters</button>
+          <button className="text-button" onClick={clear}>Clear</button>
+        </div>
+        {advanced&&<div className="advanced">
+          <label><span>Employment type</span><select value={filters.type} onChange={e=>update({type:e.target.value})}><option value="">Any type</option>{TYPES.map(t=><option key={t} value={t}>{typeLabel(t)}</option>)}</select></label>
+          <label><span>Seniority</span><select value={filters.level} onChange={e=>update({level:e.target.value})}><option value="">Any level</option>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></label>
+          <label><span>Technology</span><select value={filters.skill} onChange={e=>update({skill:e.target.value})}><option value="">Any skill</option>{[...SKILLS].sort().map(s=><option key={s}>{s}</option>)}</select></label>
+          <label><span>Salary range includes at least (USD)</span><input inputMode="numeric" aria-label="Minimum salary" value={filters.minPay} maxLength={7} placeholder="e.g. 100000" onChange={e=>update({minPay:e.target.value.replace(/\D/g,"").slice(0,7)})}/></label>
+          <label><span>Pay period</span><select value={filters.payPeriod} onChange={e=>update({payPeriod:e.target.value})}><option value="year">Per year</option><option value="hour">Per hour</option></select></label>
+          <label className="check"><input type="checkbox" checked={filters.salary} onChange={e=>update({salary:e.target.checked})}/> Salary disclosed</label>
+          <label className="check"><input type="checkbox" checked={filters.sponsored} onChange={e=>update({sponsored:e.target.checked})}/> Sponsorship stated</label>
+          <label><span>Optional title keywords</span><input value={preference} maxLength={160} placeholder="e.g. frontend, backend" onChange={e=>{setPreference(e.target.value);setSort("relevant");setLimit(30);}}/></label>
+          <label><span>Sort by</span><select value={sort} onChange={e=>{setSort(e.target.value==="relevant"?"relevant":"latest");setLimit(30);}}><option value="latest">Newest first</option><option value="relevant">Title keyword relevance</option></select></label>
+          <div className="preference-actions"><button className="secondary" onClick={()=>{const next=readFilters(filters);setSavedSearch(next);writeStorage(preferencesKey,next);}}>Save search</button>{savedSearch&&<><button className="secondary" onClick={()=>{setFilters({...savedSearch,saved:false});setLimit(30);}}>Use saved search</button><button className="text-button" onClick={()=>{setSavedSearch(null);writeStorage(preferencesKey,null);}}>Remove saved search</button></>}</div>
+        </div>}
       </>}
-    </>}
-    </main><footer>Curated software roles · Apply on official employer sites · Saved jobs stay in this browser.</footer>
+      <div className="results"><h2>{view==="recent"?"Recently viewed":filters.saved?"Saved opportunities":"Latest opportunities"}</h2><span aria-live="polite">{isCurrent?visible.length+(visible.length===1?" job":" jobs"):""}</span></div>
+      {!isCurrent?<div className="empty" role="status"><strong>{!snapshot&&!failed?"Loading opportunities…":"Explore employers directly"}</strong><p>{snapshot?.generated_at||failed?"A current listing update is unavailable. Visit the official company pages in the meantime.":"Individual job listings are not published yet. Browse the official company career pages for openings."}</p><button className="secondary" onClick={()=>setView("companies")}>Browse company careers</button></div>:<>
+        {!visible.length&&<div className="empty">{view==="recent"?"No recently viewed opportunities are still current.":filters.saved?"No saved opportunities match your current filters.":"No current jobs match your filters."}{view==="jobs"&&!filters.saved&&<button className="secondary" onClick={()=>setView("companies")}>Browse company careers</button>}</div>}
+        {failed&&<p className="muted" role="status">Showing current listings from the last successful update.</p>}
+        <div className="list">{visible.slice(0,limit).map(card)}</div>
+        {visible.length>limit&&<button className="secondary more" onClick={()=>setLimit(n=>n+30)}>Show more jobs</button>}
+        {view==="recent"&&recent.length>0&&<button className="text-button more" onClick={()=>{setRecent([]);writeStorage(recentKey,[]);}}>Clear browsing history</button>}
+      </>}
+      </>}
+    </main><footer>Apply on official employer sites. Saved jobs, searches and browsing history stay in this browser.</footer>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<App/>);
