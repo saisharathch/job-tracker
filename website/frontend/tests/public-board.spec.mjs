@@ -57,11 +57,17 @@ test("v2 search filters, details, local preferences and theme work on mobile",as
  const data=fixture();data.version=2;Object.assign(data.jobs[0],{skills:["React","Java"],sponsorship:"stated",level:"Senior"});
  await page.route("**/jobs.json",r=>r.fulfill({json:data}));
  await page.setViewportSize({width:375,height:760});
+ await page.emulateMedia({colorScheme:"light"});
  await page.goto(origin);
  await expect(page.getByRole("heading",{name:"Software Engineer"})).toBeVisible();
  await page.getByRole("textbox",{name:"Search jobs"}).fill("React");
  await page.getByRole("button",{name:"More filters"}).click();
- await page.getByLabel("Employment type",{exact:true}).selectOption("full-time");
+ // The visible label wraps the native select, whose option text is included
+ // by exact label-text matching. Use its actual accessible combobox name.
+ const employment=page.getByRole("combobox",{name:"Employment type",exact:true});
+ await expect(employment).toBeVisible();
+ await employment.selectOption("full-time");
+ await expect(employment).toHaveValue("full-time");
  await page.getByRole("checkbox",{name:"Sponsorship stated"}).check();
  await page.getByRole("button",{name:"Save search",exact:true}).click();
  await page.getByRole("button",{name:"Software Engineer",exact:true}).click();
@@ -79,6 +85,8 @@ test("v2 search filters, details, local preferences and theme work on mobile",as
  await page.getByRole("button",{name:"More filters"}).click();
  await page.getByRole("button",{name:"Use saved search"}).click();
  await expect(page.getByRole("textbox",{name:"Search jobs"})).toHaveValue("React");
+ await expect(page.getByRole("combobox",{name:"Employment type",exact:true})).toHaveValue("full-time");
+ await expect(page.getByRole("checkbox",{name:"Sponsorship stated"})).toBeChecked();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test("expired shared job cannot expose the listing",async({page})=>{
