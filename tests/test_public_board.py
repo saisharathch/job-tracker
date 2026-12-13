@@ -2,8 +2,9 @@
 from datetime import datetime, timezone, timedelta
 import unittest
 
-from tracker.public_board import load_sources, export_row, snapshot, reviewed_links
+from tracker.public_board import load_sources, export_row, snapshot, reviewed_links, collection_evidence, verified_batches
 from tracker.link_health import HEADERS as LINK_HEADERS
+from tracker.discovery_audit import AUDIT_HEADERS
 
 NOW = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
 APPROVAL = {"company": "Example", "source": "greenhouse",
@@ -99,3 +100,79 @@ class PublicBoardTests(unittest.TestCase):
         row = dict(ROW, job_key="greenhouse:acme:123", job_url=approval["listing_prefix"]+"123?gh_src=test")
         self.assertEqual(export_row(row, approval, NOW)["job_url"], approval["listing_prefix"]+"123")
         self.assertIsNone(export_row(dict(row, job_key="greenhouse:acme:456"), approval, NOW))
+
+    def test_native_url_mismatching_exact_key_without_query_is_rejected(self):
+        approval = dict(APPROVAL, listing_prefix="https://job-boards.greenhouse.io/acme/jobs/")
+        row = dict(ROW, job_key="greenhouse:acme:456", job_url=approval["listing_prefix"]+"123")
+        self.assertIsNone(export_row(row, approval, NOW))
+
+    def test_held_url_cannot_reappear_under_duplicate_key(self):
+        sources = load_sources({"sources": [APPROVAL]})
+        alias = dict(ROW, job_key="another-key")
+        rows = [list(ROW), list(ROW.values()), list(alias.values())]
+        self.assertEqual(snapshot(sources, [("Example", rows)], NOW, {("old-key", ROW["job_url"])})["jobs"], [])
+
+
+REGISTRY = {"company":"Example", "enabled":True, "ats_type":"greenhouse", "board_token":"acme"}
+NATIVE_APPROVAL = dict(APPROVAL, listing_prefix="https://job-boards.greenhouse.io/acme/jobs/")
+NATIVE_ROW = dict(ROW, job_key="greenhouse:acme:123", job_url=NATIVE_APPROVAL["listing_prefix"]+"123")
+SOURCES = {"Example": NATIVE_APPROVAL}
+
+
+def audit_row(**changes):
+    value = {"company":"Example", "ats":"greenhouse", "run_utc":ROW["last_seen"],
+             "collection_status":"Collected",
+             "coverage_note":"Adapter marked complete; not independent website reconciliation", "error":""}
+    value.update(changes)
+    return [value.get(h, "") for h in AUDIT_HEADERS]
+
+
+class PublicCollectionEvidenceTests(unittest.TestCase):
+    def test_current_complete_evidence_and_exact_generation(self):
+        ready, counts = collection_evidence(SOURCES, [REGISTRY], [AUDIT_HEADERS, audit_row()], NOW)
+        self.assertEqual(counts["ready"], 1)
+        rows = [list(NATIVE_ROW), list(NATIVE_ROW.values())]
+        for patch in ({"last_seen":"2026-12-10 12:00"}, {"last_seen":"2026-12-10 14:00"},
+                      {"job_key":"greenhouse:other:123"}, {"job_key":"greenhouse:acme:456"},
+                      {"source":"lever"}, {"job_url":"https://careers.example.com/jobs/123"}):
+            rows.append(list(dict(NATIVE_ROW, **patch).values()))
+        data = snapshot(SOURCES, verified_batches([("Example", rows)], ready, counts), NOW)
+        self.assertEqual(len(data["jobs"]), 1)
+        self.assertEqual(data["jobs"][0]["job_url"], NATIVE_ROW["job_url"])
+        self.assertEqual(counts["rows_without_current_evidence"], 6)
+        self.assertNotIn("private", str(data))
+
+    def test_no_complete_recent_run_withholds_source(self):
+        for patch in ({"collection_status":"Error / partial"}, {"coverage_note":"Partial or unconfirmed coverage"},
+                      {"run_utc":"2026-12-10 06:59"}, {"run_utc":"2026-12-10 15:01"},
+                      {"error":"private error details"}, {"ats":"lever"}):
+            with self.subTest(patch=patch):
+                ready, counts = collection_evidence(SOURCES, [REGISTRY], [AUDIT_HEADERS, audit_row(**patch)], NOW)
+                self.assertEqual(ready, {})
+                self.assertEqual(counts["no_current_complete_run"], 1)
+                data = snapshot(SOURCES, verified_batches([("Example", [list(NATIVE_ROW), list(NATIVE_ROW.values())])], ready, counts), NOW)
+                self.assertEqual(data["jobs"], [])
+
+    def test_disabled_mismatch_or_duplicate_source_is_held(self):
+        for registry, rows in (([dict(REGISTRY, enabled=False)], [audit_row()]),
+                               ([dict(REGISTRY, ats_type="lever")], [audit_row()]),
+                               ([REGISTRY, REGISTRY], [audit_row()]),
+                               ([REGISTRY], [audit_row(), audit_row()])):
+            ready, _ = collection_evidence(SOURCES, registry, [AUDIT_HEADERS,*rows], NOW)
+            self.assertEqual(ready, {})
+
+    def test_indexed_cached_sources_are_not_treated_as_current(self):
+        indexed = {"Example": dict(NATIVE_APPROVAL, source="tavily-index")}
+        ready, counts = collection_evidence(indexed, [dict(REGISTRY, ats_type="indexed")], [AUDIT_HEADERS, audit_row()], NOW)
+        self.assertEqual(ready, {})
+        self.assertEqual(counts["unsupported"], 1)
+        with self.assertRaises(ValueError):
+            collection_evidence(SOURCES, [REGISTRY], [["company"]], NOW)
+
+    def test_no_records_returned_is_complete_without_old_rows(self):
+        ready, counts = collection_evidence(SOURCES, [REGISTRY], [AUDIT_HEADERS, audit_row(collection_status="No records returned")], NOW)
+        # A complete empty board cannot revive rows, even with the same minute.
+        self.assertEqual(counts["complete_empty"], 1)
+        old = dict(NATIVE_ROW)
+        data = snapshot(SOURCES, verified_batches([("Example", [list(old), list(old.values())])], ready, counts), NOW)
+        self.assertEqual(data["jobs"], [])
