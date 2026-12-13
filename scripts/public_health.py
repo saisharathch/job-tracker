@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timezone, timedelta
 from scripts.check_public_build import validate_snapshot
 from scripts.public_deployment import SUBDOMAIN_RE, read, DeploymentError
+from scripts.public_release import validate_release
 
 
 def check_live(url, listings, indexing, fetch=read, now=None):
@@ -33,7 +34,14 @@ def check_live(url, listings, indexing, fetch=read, now=None):
     manifest = json.loads(fetch(url + "/manifest.webmanifest")[0])
     if manifest.get("start_url") != "/" or manifest.get("scope") != "/":
         raise DeploymentError("Public app manifest mismatch")
-    return f"Public homepage, security headers, snapshot and indexing mode verified; {len(data['jobs'])} catalog records."
+    try:
+        release = validate_release(json.loads(fetch(url + "/release.json")[0]))
+        if release["mode"] != ("listings" if listings else "directory") or release["indexing"] != indexing:
+            raise ValueError("release mode")
+    except (ValueError, TypeError):
+        raise DeploymentError("Public release revision or configured mode mismatch") from None
+    return (f"Public homepage, security headers, snapshot and indexing mode verified; "
+            f"{len(data['jobs'])} catalog records. Revision: {release['revision']}.")
 
 
 if __name__ == "__main__":

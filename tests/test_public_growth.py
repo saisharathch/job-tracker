@@ -38,11 +38,14 @@ class PublicGrowthTests(unittest.TestCase):
                      "/jobs.json": json.dumps({"version": 2, "generated_at": generated, "jobs": []}).encode(),
                      "/robots.txt": b"Allow: /" if indexing else b"Disallow: /",
                      "/sitemap.xml": URL.encode(),
-                     "/manifest.webmanifest": b'{"start_url":"/","scope":"/"}'}
+                     "/manifest.webmanifest": b'{"start_url":"/","scope":"/"}',
+                     "/release.json": json.dumps({"version":1,"revision":"a"*40,
+                                                  "mode":"listings" if generated is not None else "directory",
+                                                  "indexing":indexing}).encode()}
             def fetch(url):
                 return files[url.removeprefix(URL)], headers
             return fetch
-        check_live(URL, False, False, fetcher(None), NOW)
+        self.assertIn("Revision: " + "a"*40, check_live(URL, False, False, fetcher(None), NOW))
         check_live(URL, True, True, fetcher(NOW.isoformat(), True), NOW)
         for timestamp in (None, (NOW-timedelta(hours=9)).isoformat(), (NOW+timedelta(hours=1)).isoformat()):
             with self.assertRaises(DeploymentError):

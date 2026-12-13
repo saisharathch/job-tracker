@@ -41,6 +41,13 @@ class PublicDeploymentTests(unittest.TestCase):
             d.project_url("invalid", TOKEN, fetch)
         fetch.assert_not_called()
 
+    def test_auto_directory_never_reads_or_publishes_listing_mode(self):
+        fetch = Mock()
+        self.assertEqual(d.preflight(dict(ENV, DIRECTORY_AUTO="true", LISTINGS_ENABLED="true"), fetch)[:2], (False, ""))
+        fetch.assert_not_called()
+        fetch.return_value = project()
+        self.assertEqual(d.preflight(dict(ENV, DIRECTORY_AUTO="true"), fetch)[:2], (True, URL))
+
     def test_listing_mode_fails_before_network_without_approvals(self):
         fetch = Mock()
         with tempfile.TemporaryDirectory() as folder:
@@ -57,13 +64,15 @@ class PublicDeploymentTests(unittest.TestCase):
             for name in ("index.html", "robots.txt", "_headers", "assets/main.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"):
                 (root / name).write_text(name)
             (root / "jobs.json").write_text('{"version":1,"generated_at":null,"jobs":[]}')
+            (root / "release.json").write_text(json.dumps({"version":1,"revision":"a"*40,"mode":"directory","indexing":False}))
             headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'none'"}
             def serve(url):
                 path = url.removeprefix(URL).split("?")[0]
                 return (root / (path.removeprefix("/") or "index.html")).read_bytes(), headers
             fetch = Mock(side_effect=serve)
-            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 7)
+            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 8)
             self.assertTrue(all(not call.kwargs for call in fetch.call_args_list))
+            self.assertTrue(any("/release.json?release=" in call.args[0] for call in fetch.call_args_list))
             bad = Mock(return_value=(b"not deployed", headers))
             pause = Mock()
             with self.assertRaises(d.DeploymentError):

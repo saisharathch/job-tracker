@@ -11,11 +11,15 @@ on:
       dry_run:
         type: boolean
         default: false
+      directory_auto:
+        description: Directory-only automatic release; must never read Sheets
+        type: boolean
+        default: false
     secrets:
       SHEET_ID:
-        required: true
+        required: false
       GOOGLE_CREDENTIALS:
-        required: true
+        required: false
       PUBLIC_BOARD_CLOUDFLARE_TOKEN:
         required: true
       PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID:
@@ -34,6 +38,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # A queued automatic directory run checks out the latest main after
+          # it obtains the shared deployment lock. Other runs retain their SHA.
+          ref: ${{ inputs.directory_auto == true && 'refs/heads/main' || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -43,6 +50,7 @@ jobs:
           PUBLIC_ENABLED: ${{ vars.PUBLIC_BOARD_ENABLED }}
           LISTINGS_ENABLED: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run == true }}
+          DIRECTORY_AUTO: ${{ inputs.directory_auto == true }}
           SHEETS_CONFIGURED: ${{ secrets.SHEET_ID != '' && secrets.GOOGLE_CREDENTIALS != '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID }}
@@ -51,7 +59,7 @@ jobs:
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         with:
           node-version: '22'
-      - if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+      - if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' && inputs.directory_auto != true }}
         run: pip install -r requirements.txt
       - name: Install build and deploy tools
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
@@ -59,9 +67,13 @@ jobs:
         run: npm install --no-audit --no-fund --no-save --package-lock=false wrangler@4
       - name: Test the public export boundary (offline)
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
-        run: python -m unittest discover -s tests -p test_public_board.py -v
+        run: python -m unittest discover -s tests -p 'test_public*.py' -v
+      - name: Test public search and snapshot model
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
+        working-directory: website/frontend
+        run: node --experimental-strip-types --test tests/public-board.test.mjs
       - name: Export only approved fresh listings
-        if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+        if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' && inputs.directory_auto != true }}
         run: python -m tracker.public_board
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -79,6 +91,12 @@ jobs:
           PUBLIC_BOARD_URL: ${{ steps.preflight.outputs.url }}
           INDEXING_ENABLED: ${{ vars.PUBLIC_BOARD_INDEXING_ENABLED }}
         run: python -m scripts.prepare_public_metadata
+      - name: Stamp verified checkout revision
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
+        env:
+          LISTINGS_ENABLED: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED }}
+          INDEXING_ENABLED: ${{ vars.PUBLIC_BOARD_INDEXING_ENABLED }}
+        run: python -m scripts.public_release "$(git rev-parse HEAD)"
       - name: Check public build boundary
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         run: python -m scripts.check_public_build
