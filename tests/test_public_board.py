@@ -2,21 +2,22 @@
 from datetime import datetime, timezone, timedelta
 import unittest
 
-from tracker.public_board import load_sources, export_row, snapshot, reviewed_links, collection_evidence, verified_batches
+from tracker.public_board import load_sources, export_row, snapshot, reviewed_links, collection_evidence, verified_batches, prefix_board, review_current
 from tracker.link_health import HEADERS as LINK_HEADERS
 from tracker.discovery_audit import AUDIT_HEADERS
 
 NOW = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
 APPROVAL = {"company": "Example", "source": "greenhouse",
-            "listing_prefix": "https://careers.example.com/jobs/",
+            "listing_prefix": "https://job-boards.greenhouse.io/acme/jobs/",
             "careers_url": "https://careers.example.com/",
-            "review": "synthetic test only"}
+            "review": {"basis":"employer_permission", "reference":"synthetic-test-only",
+                       "reviewed_on":"2026-12-01", "review_by":"2027-06-01"}}
 ROW = {"company": "Example", "source": "greenhouse", "status": "Active",
        "missing_runs": "0", "last_seen": "2026-12-10 13:00",
-       "posted_date": "2026-12-09", "job_url": "https://careers.example.com/jobs/123",
+       "posted_date": "2026-12-09", "job_url": "https://job-boards.greenhouse.io/acme/jobs/123",
        "title": "Software Engineer", "location": "Chicago, IL", "remote": "Yes",
        "salary": "$100,000 - $120,000/year", "employment_type": "full-time",
-       "notes": "private", "job_key": "private", "tracking_status": "Applied",
+       "notes": "private", "job_key": "greenhouse:acme:123", "tracking_status": "Applied",
        "match_score": "99", "missing_resume_skills": "private", "match_reason": "private"}
 
 
@@ -73,6 +74,29 @@ class PublicBoardTests(unittest.TestCase):
                        {"sources": [dict(APPROVAL, listing_prefix="https://careers.example.com/")]}):
             with self.assertRaises(ValueError):
                 load_sources(config)
+
+    def test_native_prefix_and_structured_reviews(self):
+        self.assertEqual(load_sources({"sources":[]}, allow_empty=True), {})
+        self.assertEqual(prefix_board("greenhouse", APPROVAL["listing_prefix"]), "acme")
+        valid=[("greenhouse","https://boards.greenhouse.io/acme/jobs/"),("lever","https://jobs.eu.lever.co/acme/"),
+               ("ashby","https://jobs.ashbyhq.com/acme/"),("smartrecruiters","https://jobs.smartrecruiters.com/acme/")]
+        for source,prefix in valid:
+            self.assertEqual(prefix_board(source,prefix),"acme")
+        for prefix in ("https://job-boards.greenhouse.io/acme/",
+                       "https://job-boards.greenhouse.io/acme/jobs/123/",
+                       "https://job-boards.greenhouse.io.evil.test/acme/jobs/"):
+            self.assertIsNone(prefix_board("greenhouse",prefix))
+        for patch in ({"basis":"unknown"},{"reference":"someone@example.test"},{"reviewed_on":"2026-02-30"},
+                      {"review_by":"2029-01-01"},{"review_by":"2026-11-30"},{"basis":"published_terms"}):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                load_sources({"sources":[dict(APPROVAL,review=dict(APPROVAL["review"],**patch))]})
+        self.assertTrue(review_current(APPROVAL["review"],NOW.date()))
+        self.assertFalse(review_current(APPROVAL["review"],(NOW+timedelta(days=365)).date()))
+        self.assertFalse(review_current(dict(APPROVAL["review"],reviewed_on="2026-12-11"),NOW.date()))
+        for other in (dict(APPROVAL,company="example",listing_prefix="https://job-boards.greenhouse.io/other/jobs/"),
+                      dict(APPROVAL,company="Other",listing_prefix="https://boards.greenhouse.io/acme/jobs/")):
+            with self.assertRaises(ValueError):
+                load_sources({"sources":[APPROVAL,other]})
 
     def test_batch_completeness_and_deduplication(self):
         sources = load_sources({"sources": [APPROVAL]})
@@ -152,6 +176,18 @@ class PublicCollectionEvidenceTests(unittest.TestCase):
         self.assertEqual(data["jobs"][0]["job_url"], NATIVE_ROW["job_url"])
         self.assertEqual(counts["rows_without_current_evidence"], 6)
         self.assertNotIn("private", str(data))
+
+    def test_expired_or_future_review_and_wrong_board_withheld(self):
+        for review in (dict(NATIVE_APPROVAL["review"],review_by="2026-12-09"),
+                       dict(NATIVE_APPROVAL["review"],reviewed_on="2026-12-11")):
+            ready, counts = collection_evidence({"Example":dict(NATIVE_APPROVAL,review=review)},
+                                                [REGISTRY], [AUDIT_HEADERS,audit_row()], NOW)
+            self.assertFalse(ready)
+            self.assertEqual(counts["review_not_current"],1)
+        ready, counts = collection_evidence(SOURCES, [dict(REGISTRY,board_token="other")],
+                                            [AUDIT_HEADERS,audit_row()], NOW)
+        self.assertFalse(ready)
+        self.assertEqual(counts["prefix_board_mismatch"],1)
 
     def test_no_complete_recent_run_withholds_source(self):
         for patch in ({"collection_status":"Error / partial"}, {"coverage_note":"Partial or unconfirmed coverage"},

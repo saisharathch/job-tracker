@@ -40,10 +40,14 @@
 The committed `website/public-board-sources.json` intentionally remains
 `{"sources":[]}`. A company directory link, publicly readable vacancy or ATS
 endpoint does not by itself establish permission to redistribute job data.
-For each employer, record a genuine approval or applicable redistribution terms
-in the source entry's `review` field, confirm the enabled Companies registry
-adapter and exact board token, and review employer identity, listing prefix
-and career link. Use this *illustrative schema only*, not a real approval:
+Run **Public employer source review** in GitHub Actions to get the directory
+inventory and exact native-board candidate prefixes (no private Sheets access).
+For each employer, independently verify genuine permission or applicable
+redistribution terms, employer identity, the enabled Companies registry adapter
+and exact board token. Record the evidence basis, non-sensitive reference,
+review date and next review deadline. Do not put private correspondence,
+credentials or contact information in the committed config. Use this
+*illustrative schema only*, not a real approval:
 
 ```json
 {
@@ -52,13 +56,26 @@ and career link. Use this *illustrative schema only*, not a real approval:
     "source": "greenhouse",
     "listing_prefix": "https://job-boards.greenhouse.io/REVIEWED_BOARD/jobs/",
     "careers_url": "https://REVIEWED_EMPLOYER.example/careers",
-    "review": "Document the actual permission/terms and review date here."
+    "review": {
+      "basis": "employer_permission",
+      "reference": "REPLACE_WITH_NON_SENSITIVE_REFERENCE",
+      "reviewed_on": "YYYY-MM-DD",
+      "review_by": "YYYY-MM-DD"
+    }
   }]
 }
 ```
 
 Start with a small number of verified native direct-board sources. Do not add
-unapproved employers or use the synthetic example above. Follow
+unapproved employers or use the synthetic example above. For published terms,
+use `basis: "published_terms"` and a public HTTPS terms URL as `reference`.
+For direct employer permission, use a non-sensitive opaque reference or public
+HTTPS reference. Use actual ISO dates; `review_by` must be within 365 days of
+`reviewed_on`. Future or expired reviews and prefixes for the wrong registry
+board are withheld at the next export. Duplicate employer/board approvals,
+unsupported adapter prefixes and malformed reviews fail validation in CI.
+A current recorded review is not itself proof of permission or current
+collection; the owner must make that determination. Follow
 [Phase 75 evidence rules](PUBLIC_DATA_QUALITY.md). Indexed/custom/Workday
 sources (including Walmart) remain link-only in the public directory.
 After the approved config is merged, set `PUBLIC_BOARD_LISTINGS_ENABLED=true`.
@@ -109,3 +126,19 @@ roll back the uploaded release. Inspect public health failures and the latest
 successful collector/publish run, not just the homepage. The existing periodic
 collector and Cloudflare Pages plans have usage limits; avoid unnecessary
 deployments. No new recurring paid service or database is introduced.
+
+## Public career link audit
+
+**Public employer source review** runs weekly when public publishing is enabled.
+It first checks all directory entries against the existing career-link catalog
+and lists native-board candidates requiring permission review. Its optional
+live pass checks one deterministic rotating batch with at most 12 career links,
+3 per host and 18 total HTTP requests including robots.txt. No redirects are
+followed. On a manual run select `live_links=false` for offline-only review,
+or `live_links=true` and `batch=0` for rotation; select a numbered batch to
+review a specific group. Inspect the Actions summary for the current number
+of batches and statuses. An HTTP 200 is reachability only; 404/410, redirects,
+robots restrictions and blocked/transient responses require review and never
+automatically change a company URL or remove it. Review results stay in Actions,
+not the public UI. There are no API tokens, private spreadsheet reads, or new
+hosting charges.

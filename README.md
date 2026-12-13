@@ -420,7 +420,7 @@ than eight hours and postings 30 days old or older.
    containing an employer-specific path, HTTPS careers URL, and a nonempty
    documented review reference. Example (synthetic, not an approval):
    ```json
-   {"sources":[{"company":"Example","source":"greenhouse","listing_prefix":"https://careers.example.com/jobs/","careers_url":"https://careers.example.com/","review":"Recorded permission reference"}]}
+   {"sources":[{"company":"Example","source":"greenhouse","listing_prefix":"https://job-boards.greenhouse.io/REVIEWED_BOARD/jobs/","careers_url":"https://careers.example.com/","review":{"basis":"employer_permission","reference":"REPLACE_WITH_NON_SENSITIVE_REFERENCE","reviewed_on":"YYYY-MM-DD","review_by":"YYYY-MM-DD"}}]}
    ```
    The committed list is intentionally empty. Sources using query-string or
    encoded URLs are not yet eligible. Do not approve private or affiliate links.
@@ -534,3 +534,28 @@ No extra secrets or hosting services are required. The first deployment after
 this change must succeed before the new health check can pass. Configuration
 changes alone do not trigger a Git push; use the manual publication workflow
 when changing publication/indexing variables.
+
+### Phase 85 — Public employer source readiness and advisory link health
+
+The **Public employer source review** workflow checks the current 50-directory
+entries against the repository career-link catalog and identifies 41 native ATS
+board candidates (counts at implementation, not permissions or vacancy counts).
+Run it manually in offline mode for the source review inventory, or opt in to
+one numbered live link batch; a small weekly rotation runs when public publishing
+is enabled. Each pass checks at most 12 career links, 3 per host and 18 total HTTP
+requests including robots.txt, follows no redirects and never changes links or
+application data. No credentials, private spreadsheet reads, paid API, or
+browser-side monitoring details are introduced.
+
+Public approval entries now require a structured permission/terms review with
+non-sensitive reference, actual review date and deadline (within one year), a
+supported native listing prefix, distinct employer/board identity, and agreement
+with the enabled registry's exact board token. CI validates the approval file
+even when listing mode is off. Future/expired review dates and mismatched boards
+withhold the employer at the next export, without changing private jobs. A
+recorded review is not a determination of legal permission. The committed source
+approval list remains empty and the existing listing opt-in is unchanged.
+
+See [public launch and deployment checklist](website/PUBLIC_LAUNCH_CHECKLIST.md).
+This is a review/reporting phase; no public UI deployment is required for the
+new workflow.

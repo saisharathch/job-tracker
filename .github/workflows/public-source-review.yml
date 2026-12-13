@@ -1,0 +1,39 @@
+name: Public employer source review
+on:
+  workflow_dispatch:
+    inputs:
+      live_links:
+        description: Also check a small batch of official career pages
+        type: boolean
+        default: false
+      batch:
+        description: Batch number (0 = rotate automatically)
+        type: number
+        default: 0
+  schedule:
+    - cron: "29 15 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: public-employer-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PUBLIC_BOARD_ENABLED == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install HTTP client only for live audit
+        if: ${{ github.event_name == 'schedule' || inputs.live_links == true }}
+        run: python -m pip install 'requests>=2.31,<3'
+      - name: Report public employer readiness
+        env:
+          AUDIT_LINKS: ${{ github.event_name == 'schedule' || inputs.live_links == true }}
+          AUDIT_BATCH: ${{ inputs.batch || 0 }}
+        run: python -m scripts.public_source_review

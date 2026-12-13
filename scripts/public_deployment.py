@@ -5,12 +5,13 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.check_public_build import ROOT, check
-from tracker.public_board import CONFIG, load_sources
+from tracker.public_board import CONFIG, load_sources, review_current
 
 PROJECT = "job-tracker-public"
 ACCOUNT_RE = re.compile(r"[a-fA-F0-9]{32}")
@@ -83,7 +84,9 @@ def preflight(env, fetch=read, config=CONFIG):
             approved = load_sources(json.loads(config.read_text(encoding="utf-8")))
         except (OSError, TypeError, ValueError):
             raise DeploymentError("Listing mode requires a valid nonempty reviewed public employer source list") from None
-        mode = f"Approved listings ({len(approved)} sources)"
+        today = datetime.now(timezone.utc).date()
+        current = sum(review_current(entry["review"], today) for entry in approved.values())
+        mode = f"Listing configuration ({len(approved)} recorded sources; {current} current reviews)"
     else:
         mode = "Directory only (no private Sheets access)"
     url = project_url(env.get("CLOUDFLARE_ACCOUNT_ID"), env.get("CLOUDFLARE_API_TOKEN"), fetch)
