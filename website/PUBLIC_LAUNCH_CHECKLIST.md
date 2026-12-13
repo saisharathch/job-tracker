@@ -3,19 +3,33 @@
 ## Deploy the public directory (free)
 
 1. Merge the release PR after CI passes. Keep the existing private Pages project
-   and Render service unchanged.
+   and Render service unchanged. Relevant public build-input changes now trigger
+   **Auto deploy public directory** on main when directory mode is enabled.
+   The existing shared deployment lock serializes automatic and manual
+   publication; the automatic workflow checks out current main after the lock.
+   It has no Sheets credentials and does not run a live collector. For manual-only
+   publication set the optional repository variable `PUBLIC_BOARD_AUTO_DEPLOY=false`.
+   In approved listing mode the successful collector publishes instead.
 2. Keep `PUBLIC_BOARD_ENABLED=true` and `PUBLIC_BOARD_LISTINGS_ENABLED=false`
    until employer-source redistribution review is complete. No additional secrets
    are needed; use the existing dedicated public Pages token and account ID.
-3. In Actions, run **Publish public job board (opt-in)** on main with `dry_run`
-   checked. When readiness succeeds, run it again with `dry_run` unchecked.
-   Confirm the final **Verify production public website** step succeeded.
+3. In Actions, wait for **Auto deploy public directory** to finish after the
+   qualifying merge. Confirm **Verify production public website** succeeded.
+   To initialize, recover, or publish after changing variables, run **Publish
+   public job board (opt-in)** on main with `dry_run` checked, then run it again
+   with `dry_run` unchecked when readiness succeeds. Configuration changes alone
+   do not trigger an automatic release.
 4. Open https://job-tracker-public.pages.dev/ in a signed-out or incognito browser.
    Verify a responsive homepage, company directory with industry selector and 50
    employer links, clickable career pages, dark/light mode and no login screen.
-   Verify /jobs.json remains an empty catalog in directory-only mode.
+   Verify /jobs.json remains an empty catalog in directory-only mode. Open
+   [/release.json](https://job-tracker-public.pages.dev/release.json) and compare
+   the revision against the deployed workflow checkout; the marker also reports
+   directory/listings and indexing mode. It is verified after upload and never
+   displayed in the public UI.
 5. Run **Public job board health** on main. Its daily schedule thereafter checks the
-   public homepage and public snapshot only, no private API or Render. If the
+   public homepage, public snapshot and release marker only, no private API or Render.
+   The first Phase 84 release must succeed before this updated health check passes. If the
    project's verified hostname differs, set `PUBLIC_BOARD_HEALTH_URL` to that
    dedicated public Pages origin. The workflow rejects private project hostnames.
 6. Open the private workspace separately and verify authentication and applications.
@@ -88,7 +102,8 @@ job browsing, and no service worker caches job listings.
 
 ## Rollback and monitoring
 
-Revert the release or rerun the directory-only deployment if needed.
+Revert the release via a new main commit or rerun the directory-only deployment
+if needed; automatic releases use current main, not old GitHub run revisions.
 A failed deployment readback is reported in Actions but does not automatically
 roll back the uploaded release. Inspect public health failures and the latest
 successful collector/publish run, not just the homepage. The existing periodic

@@ -1,0 +1,28 @@
+name: Auto deploy public directory
+# Only deploy public directory revisions when public build inputs actually change.
+# Listing mode remains the responsibility of the successful collector workflow.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/frontend/public-board/**'
+      - 'website/frontend/package.json'
+      - 'website/frontend/package-lock.json'
+      - 'website/frontend/tsconfig.json'
+      - 'scripts/check_public_build.py'
+      - 'scripts/prepare_public_metadata.py'
+      - 'scripts/public_release.py'
+      - 'scripts/public_deployment.py'
+      - '.github/workflows/public-board-publish.yml'
+      - '.github/workflows/public-board-directory-auto.yml'
+permissions:
+  contents: read
+jobs:
+  directory:
+    if: ${{ github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED != 'true' && vars.PUBLIC_BOARD_AUTO_DEPLOY != 'false' }}
+    uses: ./.github/workflows/public-board-publish.yml
+    with:
+      directory_auto: true
+    secrets:
+      PUBLIC_BOARD_CLOUDFLARE_TOKEN: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_TOKEN }}
+      PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID }}

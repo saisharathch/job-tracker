@@ -473,7 +473,7 @@ The private workspace remains unchanged and authenticated. The public site has a
 1. Create a separate **Direct Upload** Pages project named `job-tracker-public` in Workers & Pages (do not change the existing private Pages project).
 2. In GitHub Actions secrets, set `PUBLIC_BOARD_CLOUDFLARE_TOKEN` to a dedicated Pages edit API token and `PUBLIC_BOARD_CLOUDFLARE_ACCOUNT_ID` to that account ID. Keep secrets out of Git and the frontend.
 3. Set repository Actions variable `PUBLIC_BOARD_ENABLED=true`; leave `PUBLIC_BOARD_LISTINGS_ENABLED` unset/false. Run **Publish public job board (opt-in)** on main. This publishes a static directory using the committed empty snapshot, without reading private Sheets. The Pages dashboard shows the actual public URL.
-4. Test the public URL in a signed-out browser, company links, mobile layout and `/jobs.json` (must contain an empty jobs list). For later directory-only code changes, re-run the publish workflow manually.
+4. Test the public URL in a signed-out browser, company links, mobile layout and `/jobs.json` (must contain an empty jobs list). For later directory-only public changes, Phase 84 automatically publishes on relevant main merges; the manual publish workflow remains available.
 
 **Optional live listings:** Review actual employer redistribution permissions and add approved sources to `website/public-board-sources.json`. Enable `PUBLIC_BOARD_LISTINGS_ENABLED=true` only after that review. The successful scheduled ATS workflow then publishes approved, current listings automatically using existing Sheets credentials. Freshness is enforced at export and render. Repeated recent 404/410 evidence on the same requisition temporarily holds that listing from the public export; private application records are never altered. Duplicate exact URLs are resolved deterministically, with conflicting employers omitted. This is not a guarantee of vacancy availability. No employer permissions are presumed; the approval list is intentionally empty initially.
 
@@ -507,3 +507,30 @@ health workflow checks the deployed mode, snapshot freshness and indexing state.
 
 See [public launch and deployment checks](website/PUBLIC_LAUNCH_CHECKLIST.md).
 Public directory links are not approvals to redistribute individual jobs.
+
+### Phase 84 — Automatic public directory releases
+
+When the existing `PUBLIC_BOARD_ENABLED=true` and
+`PUBLIC_BOARD_LISTINGS_ENABLED` is unset/false, relevant production public
+build-input changes merged to main trigger **Auto deploy public directory**.
+Unrelated private UI, collector, README and test-only changes do not trigger
+this release. The optional variable `PUBLIC_BOARD_AUTO_DEPLOY=false` disables
+automatic directory releases without disabling manual publication.
+The automatic caller passes only the dedicated public Cloudflare credentials,
+never Sheets secrets; it shares the existing serialized publication workflow
+and checks out current main after obtaining the deployment lock. Approved
+listing mode still publishes through the successful three-hour collector
+workflow, not the directory trigger.
+
+Both automatic and manual production deployments run public boundary/model
+tests, generate a minimal `/release.json` with the actual checkout revision,
+publication mode and indexing flag, and byte-verify that marker with the
+public assets. The daily public-only health workflow reports the marker's
+revision and checks the configured mode. The marker is not rendered in the UI
+and contains no personal information or secret. After merging Phase 84, wait
+for **Auto deploy public directory** in Actions, then check
+https://job-tracker-public.pages.dev/release.json and the public homepage.
+No extra secrets or hosting services are required. The first deployment after
+this change must succeed before the new health check can pass. Configuration
+changes alone do not trigger a Git push; use the manual publication workflow
+when changing publication/indexing variables.

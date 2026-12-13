@@ -74,6 +74,8 @@ def preflight(env, fetch=read, config=CONFIG):
     listings = env.get("LISTINGS_ENABLED") == "true"
     if not enabled and not dry:
         return False, "", "Public deployment is disabled. Set PUBLIC_BOARD_ENABLED=true, or run the readiness check."
+    if env.get("DIRECTORY_AUTO") == "true" and listings:
+        return False, "", "Automatic directory release skipped: approved listing mode uses the successful collector."
     if listings:
         if env.get("SHEETS_CONFIGURED") != "true":
             raise DeploymentError("Listing mode requires configured Sheets credentials")
@@ -92,8 +94,10 @@ def preflight(env, fetch=read, config=CONFIG):
 def verification_files(root):
     # Validate the local build allowlist before comparing exact served bytes.
     check(root)
+    if not (root / "release.json").is_file():
+        raise DeploymentError("Public production release marker is missing")
     files = [("index.html", "/"), ("jobs.json", "/jobs.json"), ("robots.txt", "/robots.txt"),
-             ("manifest.webmanifest", "/manifest.webmanifest"), ("icon-192.png", "/icon-192.png"),
+             ("release.json", "/release.json"), ("manifest.webmanifest", "/manifest.webmanifest"), ("icon-192.png", "/icon-192.png"),
              ("icon-512.png", "/icon-512.png")]
     if (root / "sitemap.xml").is_file():
         files.append(("sitemap.xml", "/sitemap.xml"))
@@ -148,7 +152,8 @@ def main():
         else:
             url = os.environ.get("PUBLIC_BOARD_URL", "")
             count = verify(url)
-            summary(f"Verified {count} production files and required security headers. Live URL: {url}")
+            revision = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))["revision"]
+            summary(f"Verified {count} production files and required security headers. Revision: {revision}. Live URL: {url}")
     except DeploymentError as exc:
         summary("Deployment check failed: " + str(exc))
         raise SystemExit(1) from None

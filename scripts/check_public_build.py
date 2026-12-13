@@ -2,11 +2,12 @@
 import json
 from pathlib import Path
 from tracker.matcher import TECH
+from scripts.public_release import validate_release
 
 ROOT = Path("website/frontend/public-board/dist")
 REQUIRED = {"index.html", "jobs.json", "_headers", "robots.txt", "manifest.webmanifest",
             "icon-192.png", "icon-512.png"}
-OPTIONAL = {"sitemap.xml"}
+OPTIONAL = {"sitemap.xml", "release.json"}
 PUBLIC_FIELDS = {"id", "company", "title", "location", "posted_date", "last_seen_at",
                  "job_url", "careers_url", "remote", "employment_type", "salary"}
 V2_FIELDS = PUBLIC_FIELDS | {"skills", "sponsorship", "level"}
@@ -44,6 +45,11 @@ def check(root=ROOT):
     if len(raw) > 2_000_000:
         raise ValueError("Public data budget exceeded")
     data = validate_snapshot(json.loads(raw))
+    if "release.json" in files:
+        marker = validate_release(json.loads((root / "release.json").read_text(encoding="utf-8")))
+        if (marker["mode"] != ("listings" if data["generated_at"] is not None else "directory")
+                or marker["indexing"] != ("sitemap.xml" in files)):
+            raise ValueError("Public release modes do not match validated build")
     js = sum((root / f).stat().st_size for f in files if f.endswith(".js"))
     if not 0 < js <= 350_000:
         raise ValueError("Public JS budget exceeded")
