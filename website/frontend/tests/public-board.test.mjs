@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseSnapshot,freshJobs,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs} from "../public-board/src/model.ts";
+import {parseSnapshot,freshJobs,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs,workplace,salaryRange,readFilters,jobIdFromHash} from "../public-board/src/model.ts";
 import {employers,searchEmployers} from "../public-board/src/directory.ts";
 const now=Date.parse("2026-12-10T15:00:00Z");
 const job={id:"a".repeat(32), company:"Example",title:"Software Engineer",location:"Chicago, IL",
@@ -32,7 +32,8 @@ test("combined filters and local bookmarks",()=>{
 });
 
 test("company directory remains independent of the snapshot",()=>{
-  assert.equal(employers.length,15);
+  assert.equal(employers.length,50);
+  assert.ok(searchEmployers("","Financial technology").length>0);
   assert.equal(searchEmployers("WALMART")[0].url,"https://careers.walmart.com/us/en/home");
   assert.ok(employers.every(e=>new URL(e.url).protocol==="https:"));
 });
@@ -52,4 +53,36 @@ test("title-only keyword relevance is deterministic and does not rank substrings
 test("invalid calendar dates and extra root properties fail closed",()=>{
   assert.throws(()=>parseSnapshot({...snapshot,private:"data"}));
   assert.throws(()=>parseSnapshot({...snapshot,jobs:[{...job,posted_date:"2026-02-30"}]}));
+});
+
+test("v2 evidence is categorical, search and filters use known values only",()=>{
+  const extended={...job,skills:["Java","React"],sponsorship:"stated",level:"Senior"};
+  const v2={...snapshot,version:2,jobs:[extended]};
+  assert.deepEqual(parseSnapshot(v2),v2);
+  assert.equal(filterJobs([extended],{...filters,search:"react",skill:"React",level:"Senior",sponsored:true,minPay:"90000",payPeriod:"year"},new Set(),now).length,1);
+  assert.equal(filterJobs([job],{...filters,sponsored:true},new Set(),now).length,0);
+  assert.equal(filterJobs([extended],{...filters,minPay:"80",payPeriod:"hour"},new Set(),now).length,0);
+  assert.throws(()=>parseSnapshot({...v2,jobs:[{...extended,skills:["private notes"]}]}));
+  assert.throws(()=>parseSnapshot({...v2,jobs:[{...extended,level:"private"}]}));
+  assert.throws(()=>parseSnapshot({...v2,jobs:[{...extended,sponsorship:"maybe"}]}));
+});
+test("unknown workplace stays unknown, salary periods do not mix",()=>{
+  assert.equal(workplace({...job,remote:false}),"unknown");
+  assert.equal(workplace({...job,remote:false,location:"Chicago (On-site)"}),"onsite");
+  assert.equal(workplace({...job,location:"Chicago (Hybrid)"}),"hybrid");
+  assert.equal(workplace({...job,location:"On-site"}),"unknown");
+  assert.deepEqual(salaryRange("$100k – $150k/year"),{low:100000,high:150000,period:"year"});
+  assert.deepEqual(salaryRange("$60 - $85/hour"),{low:60,high:85,period:"hour"});
+  for(const value of ["$120k","$5,00/year","$150k - $100k/year","$0/hr"])assert.equal(salaryRange(value),null);
+});
+test("stored search and shared ID are bounded and allowlisted",()=>{
+  const restored=readFilters({search:"x".repeat(300),company:"Example",skill:"React",level:"private",days:"99",minPay:"x",saved:true});
+  assert.equal(restored.search.length,160);
+  assert.equal(restored.skill,"React");
+  assert.equal(restored.level,"");
+  assert.equal(restored.days,"");
+  assert.equal(restored.minPay,"");
+  assert.equal(restored.saved,false);
+  assert.equal(jobIdFromHash("#job="+job.id),job.id);
+  assert.equal(jobIdFromHash("#job=<script>"),"");
 });

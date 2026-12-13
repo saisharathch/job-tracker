@@ -92,7 +92,11 @@ def preflight(env, fetch=read, config=CONFIG):
 def verification_files(root):
     # Validate the local build allowlist before comparing exact served bytes.
     check(root)
-    files = [("index.html", "/"), ("jobs.json", "/jobs.json"), ("robots.txt", "/robots.txt")]
+    files = [("index.html", "/"), ("jobs.json", "/jobs.json"), ("robots.txt", "/robots.txt"),
+             ("manifest.webmanifest", "/manifest.webmanifest"), ("icon-192.png", "/icon-192.png"),
+             ("icon-512.png", "/icon-512.png")]
+    if (root / "sitemap.xml").is_file():
+        files.append(("sitemap.xml", "/sitemap.xml"))
     files += [(p.relative_to(root).as_posix(), "/" + p.relative_to(root).as_posix())
               for p in sorted((root / "assets").rglob("*")) if p.is_file()]
     if any(not re.fullmatch(r"/[A-Za-z0-9._/-]*", path) for _, path in files):

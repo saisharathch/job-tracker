@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .link_health import listing_url as native_listing_url, HEADERS as LINK_HEADERS, HOSTS as NATIVE_HOSTS
 from .discovery_audit import AUDIT_HEADERS
+from .matcher import TECH
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "website/public-board-sources.json"
@@ -101,6 +102,15 @@ def export_row(row, approval, now):
     # Only publish numeric USD compensation evidence, not arbitrary cell text.
     if not re.fullmatch(r"(?:USD |US)?\$[\d,.kK]+(?:\s*[-–—]\s*(?:USD |US)?\$?[\d,.kK]+)?(?:\s*(?:/|per )?(?:year|yr|hour|hr|annum))?", salary, re.I):
         salary = ""
+    # Only fixed, employer-derived labels are exported. Never copy resume matches,
+    # descriptions, notes, or free-form experience/sponsorship text.
+    skills = sorted({label.strip() for label in (row.get("tech_stack") or "").split(",")
+                     if label.strip() in TECH})
+    sponsorship = {"Available (stated)": "stated", "Not available": "unavailable"}.get(
+        row.get("sponsorship"), "")
+    level = row.get("seniority", "")
+    if level not in {"Intern", "Junior", "Senior", "Staff", "Lead", "Principal"}:
+        level = ""  # The collector's default "Mid" is not explicit seniority evidence.
     return {
         "id": hashlib.sha256(url.encode()).hexdigest()[:32],
         "company": approval["company"], "title": title, "location": location,
@@ -108,7 +118,7 @@ def export_row(row, approval, now):
         "job_url": url, "careers_url": approval["careers_url"],
         "remote": row.get("remote") == "Yes",
         "employment_type": employment if employment in TYPES else "",
-        "salary": salary,
+        "salary": salary, "skills": skills, "sponsorship": sponsorship, "level": level,
     }
 
 
@@ -237,7 +247,7 @@ def snapshot(sources, batches, now, held=()):
         jobs.pop(key, None)
     if len(jobs) > 5000:
         raise ValueError("Public snapshot exceeds listing budget")
-    return {"version": 1, "generated_at": now.isoformat(),
+    return {"version": 2, "generated_at": now.isoformat(),
             "jobs": sorted(jobs.values(), key=lambda j: (j["posted_date"], j["id"]), reverse=True)}
 
 

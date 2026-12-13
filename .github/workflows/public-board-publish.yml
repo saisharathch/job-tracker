@@ -73,9 +73,15 @@ jobs:
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         run: npm run build:public
+      - name: Prepare public homepage metadata
+        if: ${{ steps.preflight.outputs.deploy == 'true' }}
+        env:
+          PUBLIC_BOARD_URL: ${{ steps.preflight.outputs.url }}
+          INDEXING_ENABLED: ${{ vars.PUBLIC_BOARD_INDEXING_ENABLED }}
+        run: python -m scripts.prepare_public_metadata
       - name: Check public build boundary
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
-        run: python scripts/check_public_build.py
+        run: python -m scripts.check_public_build
       - name: Deploy only public output
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend

@@ -6,3 +6,6 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /jobs.json
   Cache-Control: public, max-age=60, must-revalidate
+  X-Robots-Tag: noindex
+/manifest.webmanifest
+  Cache-Control: public, max-age=3600

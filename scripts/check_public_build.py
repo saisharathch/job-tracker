@@ -1,30 +1,49 @@
 """Offline allowlist checks for the standalone public deployment output."""
 import json
 from pathlib import Path
+from tracker.matcher import TECH
 
 ROOT = Path("website/frontend/public-board/dist")
-REQUIRED = {"index.html", "jobs.json", "_headers", "robots.txt"}
+REQUIRED = {"index.html", "jobs.json", "_headers", "robots.txt", "manifest.webmanifest",
+            "icon-192.png", "icon-512.png"}
+OPTIONAL = {"sitemap.xml"}
 PUBLIC_FIELDS = {"id", "company", "title", "location", "posted_date", "last_seen_at",
                  "job_url", "careers_url", "remote", "employment_type", "salary"}
+V2_FIELDS = PUBLIC_FIELDS | {"skills", "sponsorship", "level"}
+
+
+def validate_snapshot(data):
+    if (not isinstance(data, dict) or set(data) != {"version", "generated_at", "jobs"}
+            or type(data["version"]) is not int or data["version"] not in (1, 2)
+            or not isinstance(data["jobs"], list)):
+        raise ValueError("Unexpected public JSON schema")
+    fields = V2_FIELDS if data["version"] == 2 else PUBLIC_FIELDS
+    if len(data["jobs"]) > 5000 or any(not isinstance(j, dict) or set(j) != fields for j in data["jobs"]):
+        raise ValueError("Unexpected public listing fields")
+    if data["version"] == 2:
+        for j in data["jobs"]:
+            if (not isinstance(j["skills"], list) or len(j["skills"]) > len(TECH)
+                    or any(not isinstance(s, str) or s not in TECH for s in j["skills"])
+                    or len(set(j["skills"])) != len(j["skills"])
+                    or j["sponsorship"] not in ("", "stated", "unavailable")
+                    or j["level"] not in ("", "Intern", "Junior", "Senior", "Staff", "Lead", "Principal")):
+                raise ValueError("Unexpected public evidence")
+    if data["generated_at"] is None and data["jobs"]:
+        raise ValueError("Placeholder cannot contain jobs")
+    return data
 
 
 def check(root=ROOT):
     files = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
     if not REQUIRED.issubset(files) or any(
-        f not in REQUIRED and not (f.startswith("assets/") and Path(f).suffix in {".js", ".css"})
+        f not in REQUIRED | OPTIONAL and not (f.startswith("assets/") and Path(f).suffix in {".js", ".css"})
         for f in files
     ):
         raise ValueError("Unexpected public build files")
     raw = (root / "jobs.json").read_bytes()
     if len(raw) > 2_000_000:
         raise ValueError("Public data budget exceeded")
-    data = json.loads(raw)
-    if set(data) != {"version", "generated_at", "jobs"} or data["version"] != 1 or not isinstance(data["jobs"], list):
-        raise ValueError("Unexpected public JSON schema")
-    if len(data["jobs"]) > 5000 or any(not isinstance(j, dict) or set(j) != PUBLIC_FIELDS for j in data["jobs"]):
-        raise ValueError("Unexpected public listing fields")
-    if data["generated_at"] is None and data["jobs"]:
-        raise ValueError("Placeholder cannot contain jobs")
+    data = validate_snapshot(json.loads(raw))
     js = sum((root / f).stat().st_size for f in files if f.endswith(".js"))
     if not 0 < js <= 350_000:
         raise ValueError("Public JS budget exceeded")

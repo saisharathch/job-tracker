@@ -25,11 +25,22 @@ class PublicBoardTests(unittest.TestCase):
         job = export_row(ROW, APPROVAL, NOW)
         self.assertEqual(set(job), {"id", "company", "title", "location", "posted_date",
                                     "last_seen_at", "job_url", "careers_url", "remote",
-                                    "employment_type", "salary"})
+                                    "employment_type", "salary", "skills", "sponsorship", "level"})
         self.assertNotIn("private", str(job))
         self.assertEqual(job["salary"], ROW["salary"])
         self.assertTrue(job["remote"])
         self.assertEqual(job, export_row(dict(ROW, notes="changed"), APPROVAL, NOW))
+
+    def test_only_fixed_employer_evidence_is_public(self):
+        job = export_row(dict(ROW, tech_stack="React, Java, React, Python*, private notes",
+                              sponsorship="Available (stated)", seniority="Senior",
+                              experience_required="private", missing_resume_skills="private"), APPROVAL, NOW)
+        self.assertEqual(job["skills"], ["Java", "React"])
+        self.assertEqual(job["sponsorship"], "stated")
+        self.assertEqual(job["level"], "Senior")
+        self.assertNotIn("private", str(job))
+        unknown = export_row(dict(ROW, sponsorship="maybe", seniority="Mid"), APPROVAL, NOW)
+        self.assertEqual((unknown["sponsorship"], unknown["level"]), ("", ""))
 
     def test_reject_unapproved_or_stale(self):
         for patch in ({"company": "Other"}, {"source": "other"}, {"status": "Closed"},

@@ -10,7 +10,7 @@ class PublicLaunchBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "assets").mkdir()
-            for name in ("index.html", "robots.txt", "_headers", "assets/main.js"):
+            for name in ("index.html", "robots.txt", "_headers", "assets/main.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"):
                 (root / name).write_text("test")
             (root / "jobs.json").write_text(json.dumps({"version": 1, "generated_at": None, "jobs": []}))
             check(root)

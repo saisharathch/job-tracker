@@ -54,7 +54,7 @@ class PublicDeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "assets").mkdir()
-            for name in ("index.html", "robots.txt", "_headers", "assets/main.js"):
+            for name in ("index.html", "robots.txt", "_headers", "assets/main.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"):
                 (root / name).write_text(name)
             (root / "jobs.json").write_text('{"version":1,"generated_at":null,"jobs":[]}')
             headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'none'"}
@@ -62,7 +62,7 @@ class PublicDeploymentTests(unittest.TestCase):
                 path = url.removeprefix(URL).split("?")[0]
                 return (root / (path.removeprefix("/") or "index.html")).read_bytes(), headers
             fetch = Mock(side_effect=serve)
-            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 4)
+            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 7)
             self.assertTrue(all(not call.kwargs for call in fetch.call_args_list))
             bad = Mock(return_value=(b"not deployed", headers))
             pause = Mock()

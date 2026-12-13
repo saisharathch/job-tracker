@@ -1,0 +1,28 @@
+name: Public job board health
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 16 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: public-board-health
+  cancel-in-progress: false
+jobs:
+  check:
+    if: ${{ github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check public production only
+        env:
+          PUBLIC_BOARD_URL: ${{ vars.PUBLIC_BOARD_HEALTH_URL || 'https://job-tracker-public.pages.dev' }}
+          LISTINGS_ENABLED: ${{ vars.PUBLIC_BOARD_LISTINGS_ENABLED }}
+          INDEXING_ENABLED: ${{ vars.PUBLIC_BOARD_INDEXING_ENABLED }}
+        run: python -m scripts.public_health
