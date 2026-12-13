@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 from .link_health import listing_url as native_listing_url, HEADERS as LINK_HEADERS, HOSTS as NATIVE_HOSTS
@@ -42,23 +42,69 @@ def safe_url(value):
         return None
 
 
-def load_sources(config):
+def prefix_board(source, listing_prefix):
+    """Extract the exact native ATS board identity, never a broad/custom path."""
+    prefix = safe_url(listing_prefix)
+    if not prefix or prefix.netloc not in NATIVE_HOSTS.get(source, set()):
+        return None
+    board_pattern = r"([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)"
+    path_pattern = rf"/{board_pattern}/jobs/" if source == "greenhouse" else rf"/{board_pattern}/"
+    match = re.fullmatch(path_pattern, prefix.path)
+    return match.group(1) if match else None
+
+
+def review_dates(review):
+    """Validate structured operator evidence without claiming legal approval."""
+    if not isinstance(review, dict) or set(review) != {"basis", "reference", "reviewed_on", "review_by"}:
+        raise ValueError("Public source review must be structured")
+    reference = review["reference"]
+    basis = review["basis"]
+    if basis not in ("published_terms", "employer_permission"):
+        raise ValueError("Public source review basis is unsupported")
+    if (not isinstance(reference, str) or len(reference) > 500
+            or not (safe_url(reference) or (basis == "employer_permission"
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{2,119}", reference)))):
+        raise ValueError("Use a public terms URL or a non-sensitive permission reference")
+    dates = []
+    for field in ("reviewed_on", "review_by"):
+        value = review[field]
+        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("Public source review dates must be ISO calendar days")
+        dates.append(date.fromisoformat(value))
+    start, deadline = dates
+    if not 0 <= (deadline - start).days <= 365:
+        raise ValueError("Public source reviews must be renewed within one year")
+    return start, deadline
+
+
+def review_current(review, today):
+    try:
+        start, deadline = review_dates(review)
+        return start <= today <= deadline
+    except (TypeError, ValueError):
+        return False
+
+
+def load_sources(config, *, allow_empty=False):
     if not isinstance(config, dict) or set(config) != {"sources"} or not isinstance(config["sources"], list):
         raise ValueError("Invalid public approval configuration")
-    result = {}
+    result, names, boards = {}, set(), set()
     for entry in config["sources"]:
         if not isinstance(entry, dict) or set(entry) != {"company", "source", "listing_prefix", "careers_url", "review"}:
             raise ValueError("Invalid public approval entry")
         company = clean(entry["company"], 100)
         source = clean(entry["source"], 50)
-        prefix = safe_url(entry["listing_prefix"])
+        board = prefix_board(source, entry["listing_prefix"])
         career = safe_url(entry["careers_url"])
-        if (not company or not source or company in result or not prefix or not career
-                or not prefix.path.endswith("/") or prefix.path == "/"
-                or not isinstance(entry["review"], str) or not entry["review"].strip()):
-            raise ValueError("Invalid or duplicate public approval")
+        if (not company or company != entry["company"] or company.casefold() in names
+                or not source or source != entry["source"] or not board or not career
+                or (source, board.casefold()) in boards):
+            raise ValueError("Invalid or duplicate native public approval")
+        review_dates(entry["review"])
         result[company] = entry
-    if not result:
+        names.add(company.casefold())
+        boards.add((source, board.casefold()))
+    if not result and not allow_empty:
         raise ValueError("No employers approved for public redistribution")
     return result
 
@@ -174,6 +220,10 @@ def collection_evidence(sources, registry, audit, now):
             counts["ambiguous"] += 1
         elif not configured.get("enabled") or configured.get("ats_type") != source or not configured.get("board_token"):
             counts["not_enabled_or_mismatched"] += 1
+        elif prefix_board(source, approval.get("listing_prefix")) != configured["board_token"]:
+            counts["prefix_board_mismatch"] += 1
+        elif not review_current(approval.get("review"), now.date()):
+            counts["review_not_current"] += 1
         elif (row.get("ats") != source or not seen or not timedelta(0) <= now - seen <= MAX_AGE
               or row.get("collection_status") not in ("Collected", "No records returned")
               or row.get("coverage_note") != "Adapter marked complete; not independent website reconciliation"
@@ -277,6 +327,8 @@ def main():
                f"approved employers={len(sources)}, current complete runs={counts['ready']}, "
                f"unsupported sources={counts['unsupported']}, ambiguous={counts['ambiguous']}, "
                f"disabled or mismatched={counts['not_enabled_or_mismatched']}, "
+               f"prefix board mismatch={counts['prefix_board_mismatch']}, "
+               f"review not current={counts['review_not_current']}, "
                f"no current complete run={counts['no_current_complete_run']}, "
                f"rows without current evidence={counts['rows_without_current_evidence']}.")
     print(message, flush=True)
