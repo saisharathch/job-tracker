@@ -1,5 +1,6 @@
 """Offline allowlist checks for the standalone public deployment output."""
 import json
+import re
 from pathlib import Path
 from tracker.matcher import TECH
 from scripts.public_release import validate_release
@@ -55,7 +56,15 @@ def check(root=ROOT):
                 or marker["indexing"] != ("sitemap.xml" in files)):
             raise ValueError("Public release modes do not match validated build")
     js = sum((root / f).stat().st_size for f in files if f.endswith(".js"))
-    if not 0 < js <= 350_000:
+    cloud = "https://firestore.googleapis.com" in (root / "_headers").read_text(encoding="utf-8")
+    if cloud:
+        # An explicitly enabled workspace may include deferred Firebase Auth and
+        # Firestore Lite chunks. Keep the initial homepage separate and bounded.
+        html = (root / "index.html").read_text(encoding="utf-8")
+        entry = re.findall(r'<script type="module" crossorigin src="/(assets/[A-Za-z0-9._-]+\.js)"', html)
+        if len(entry) != 1 or entry[0] not in files or (root / entry[0]).stat().st_size > 220_000:
+            raise ValueError("Public startup JS budget exceeded")
+    if not 0 < js <= (550_000 if cloud else 350_000):
         raise ValueError("Public JS budget exceeded")
     print(f"Public build: {len(files)} files; {js} JS bytes; {len(data['jobs'])} public listings")
 

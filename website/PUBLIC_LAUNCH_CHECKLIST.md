@@ -191,3 +191,15 @@ website indexing or individual job publication without existing approvals.
   No new database, paid hosting or admin credential is required.
 - Rollback: unset/disable auth and republish; disabling the provider in Firebase
   is a separate operator action. Do not alter public listing gates.
+
+## Cloud workspace (Phases 91–93, optional)
+
+- Keep PUBLIC_BOARD_CLOUD_ENABLED false/unset while setting up Firestore.
+- Create Standard Firestore in the separate public Firebase project on Spark,
+  in locked/production mode; publish the reviewed public-auth/firestore.rules.
+- Enable cloud mode and manually republish only after verifying the database
+  and rules. Validate ownership with two controlled accounts and guest browsing.
+- Test saved company/job IDs, profile preferences, app CRUD, reload and refresh
+  on another device. Existing stale listing and source approval gates remain.
+- Check quotas, privacy and account deletion procedures; no guest import or
+  real-time background listeners. Disable cloud mode and redeploy for rollback.

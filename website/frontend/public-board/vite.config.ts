@@ -14,7 +14,7 @@ export default defineConfig(()=>{
     },closeBundle(){
       if(config)writeFileSync(outputHeaders,authHeaders(readFileSync(outputHeaders,"utf8"),config));
     }}],
-    define:{__PUBLIC_AUTH_CONFIG__:JSON.stringify(config)},
+    define:{__PUBLIC_AUTH_CONFIG__:JSON.stringify(config),__PUBLIC_CLOUD_ENABLED__:JSON.stringify(!!config?.cloudEnabled)},
     build:{outDir:"dist",emptyOutDir:true,rollupOptions:{output:{chunkFileNames:"assets/[name]-[hash].js"}}}
   };
 });

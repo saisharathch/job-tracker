@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function fields(keys) {
+      return request.resource.data.keys().hasAll(keys) && request.resource.data.keys().hasOnly(keys);
+    }
+    function str(value, max) { return value is string && value.size() <= max; }
+    function bounded() { return request.query.limit != null && request.query.limit <= 101; }
+    match /publicWorkspaces/{uid}/profile/{id} {
+      allow get, delete: if owner(uid) && id == 'preferences';
+      allow create, update: if owner(uid) && id == 'preferences'
+        && fields(['name','role','location','skills'])
+        && str(request.resource.data.name,80) && str(request.resource.data.role,100)
+        && str(request.resource.data.location,100) && str(request.resource.data.skills,200);
+    }
+    match /publicWorkspaces/{uid}/companies/{id} {
+      allow get, delete: if owner(uid);
+      allow list: if owner(uid) && bounded();
+      allow create, update: if owner(uid) && id.size() <= 100 && id.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+        && fields(['saved']) && request.resource.data.saved == true;
+    }
+    match /publicWorkspaces/{uid}/jobs/{id} {
+      allow get, delete: if owner(uid);
+      allow list: if owner(uid) && bounded();
+      allow create, update: if owner(uid) && id.matches('^[a-f0-9]{32}$')
+        && fields(['saved']) && request.resource.data.saved == true;
+    }
+    match /publicWorkspaces/{uid}/applications/{id} {
+      allow get, delete: if owner(uid);
+      allow list: if owner(uid) && bounded();
+      allow create, update: if owner(uid) && id.matches('^[a-f0-9-]{36}$')
+        && fields(['company','title','status','date','notes'])
+        && str(request.resource.data.company,100) && request.resource.data.company.size() > 0
+        && str(request.resource.data.title,160) && request.resource.data.title.size() > 0
+        && request.resource.data.status in ['Saved','Applied','Interview','Offer','Rejected','Withdrawn']
+        && str(request.resource.data.date,10)
+        && (request.resource.data.date == '' || request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && str(request.resource.data.notes,1000);
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

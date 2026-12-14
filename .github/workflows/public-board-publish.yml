@@ -71,7 +71,7 @@ jobs:
       - name: Test public search and snapshot model
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
-        run: node --experimental-strip-types --test tests/public-board.test.mjs tests/public-auth.test.mjs
+        run: node --experimental-strip-types --test tests/public-board.test.mjs tests/public-auth.test.mjs tests/public-workspace.test.mjs
       - name: Export only approved fresh listings
         if: ${{ steps.preflight.outputs.deploy == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' && inputs.directory_auto != true }}
         run: python -m tracker.public_board
@@ -85,6 +85,7 @@ jobs:
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         env:
+          PUBLIC_BOARD_CLOUD_ENABLED: ${{ vars.PUBLIC_BOARD_CLOUD_ENABLED }}
           PUBLIC_BOARD_AUTH_ENABLED: ${{ vars.PUBLIC_BOARD_AUTH_ENABLED }}
           PUBLIC_BOARD_FIREBASE_PROJECT_ID: ${{ vars.PUBLIC_BOARD_FIREBASE_PROJECT_ID }}
           PUBLIC_BOARD_FIREBASE_API_KEY: ${{ vars.PUBLIC_BOARD_FIREBASE_API_KEY }}

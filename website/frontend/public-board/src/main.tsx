@@ -8,6 +8,11 @@ import {searchEmployers, categories, companySlug, companyPage, companyBookmarks,
 import "./style.css";
 import {Account} from "./Account";
 import type {PublicAuthConfig} from "./auth-config";
+import type {PublicIdentity} from "./auth-client";
+import {useWorkspace} from "./use-workspace";
+import type {Profile} from "./workspace-model";
+declare const __PUBLIC_CLOUD_ENABLED__:boolean;
+const Dashboard=__PUBLIC_CLOUD_ENABLED__?React.lazy(()=>import("./Dashboard")):null;
 declare const __PUBLIC_AUTH_CONFIG__: PublicAuthConfig|null;
 
 const storageKey = "job-tracker-public-saved-v1";
@@ -32,26 +37,35 @@ const posted=(day:string,now:number)=>{
   return age===0?"Today":age===1?"Yesterday":age+" days ago";
 };
 function App() {
+  const [identity,setIdentity]=useState<PublicIdentity|null>(null);
+  const [dashboard,setDashboard]=useState(false);
+  const cloudMode=__PUBLIC_CLOUD_ENABLED__&&!!identity;
+  const workspace=useWorkspace(cloudMode?identity?.uid:undefined);
+  const cloudBlocked=cloudMode&&(!workspace.data||workspace.busy);
+  useEffect(()=>{if(!identity)setDashboard(false);},[identity]);
   const [snapshot,setSnapshot] = useState<Snapshot|null>(null);
   const [failed,setFailed] = useState(false);
   const [now,setNow] = useState(Date.now);
   const [filters,setFilters] = useState<Filters>(()=>({...initialFilters}));
   const [savedSearch,setSavedSearch]=useState<Filters|null>(()=>{const raw=readStorage(preferencesKey);return raw?readFilters(raw):null;});
-  const [saved,setSaved] = useState(()=>new Set(readIds(storageKey,5000)));
+  const [guestSaved,setSaved] = useState(()=>new Set(readIds(storageKey,5000)));
+  const saved=useMemo(()=>cloudMode?new Set(workspace.data?.jobs||[]):guestSaved,[cloudMode,workspace.data?.jobs,guestSaved]);
   const [recent,setRecent]=useState(()=>readIds(recentKey,30));
   const [limit,setLimit] = useState(30);
   const [entry] = useState(()=>directoryQuery(location.search));
   const initialView=entry.view||(jobIdFromHash(location.hash)?"jobs":"companies");
   const [view,changeView] = useState<"jobs"|"companies"|"recent">(initialView);
   const choseView=useRef(!!entry.view||!!jobIdFromHash(location.hash));
-  const setView=(next:"jobs"|"companies"|"recent")=>{choseView.current=true;changeView(next);};
+  const setView=(next:"jobs"|"companies"|"recent")=>{choseView.current=true;setDashboard(false);changeView(next);};
   const [companySearch,setCompanySearch] = useState(entry.search);
   const [category,setCategory]=useState(entry.category);
-  const [savedCompanies,setSavedCompanies]=useState(()=>companyBookmarks(readStorage(companyKey)));
+  const [guestCompanies,setSavedCompanies]=useState(()=>companyBookmarks(readStorage(companyKey)));
+  const savedCompanies=cloudMode?workspace.data?.companies||[]:guestCompanies;
   const [onlySavedCompanies,setOnlySavedCompanies]=useState(false);
   const toggleCompany=(name:string)=>{
     choseView.current=true;
     const slug=companySlug(name);
+    if(cloudMode){void workspace.toggle("companies",slug);return;}
     setSavedCompanies(old=>{
       const next=old.includes(slug)?old.filter(x=>x!==slug):[...old,slug];
       writeStorage(companyKey,next);return next;
@@ -100,6 +114,7 @@ function App() {
   },[]);
   const update = (patch: Partial<Filters>) => {setFilters(old=>({...old,...patch}));setLimit(30);};
   const toggle = (id: string) => {
+    if(cloudMode){void workspace.toggle("jobs",id);return;}
     const next = new Set(saved); if (next.has(id)) next.delete(id); else if(next.size<5000)next.add(id);
     setSaved(next);writeStorage(storageKey,[...next]);
   };
@@ -146,7 +161,7 @@ function App() {
       {sort==="relevant"&&matchingTerms(j,terms).length>0&&<p className="skills">Title matches: {matchingTerms(j,terms).join(", ")}</p>}
       <p className="date"><time dateTime={j.posted_date} title={j.posted_date}>{posted(j.posted_date,now)}</time>{j.level?" · "+j.level:""}</p>
     </div>
-    <div className="actions"><button className="icon-button" aria-label={(saved.has(j.id)?"Remove saved ":"Save ")+j.title} aria-pressed={saved.has(j.id)} onClick={()=>toggle(j.id)}><Bookmark size={19} fill={saved.has(j.id)?"currentColor":"none"}/></button>
+    <div className="actions"><button className="icon-button" aria-label={(saved.has(j.id)?"Remove saved ":"Save ")+j.title} aria-pressed={saved.has(j.id)} disabled={cloudBlocked} onClick={()=>toggle(j.id)}><Bookmark size={19} fill={saved.has(j.id)?"currentColor":"none"}/></button>
       <a className="apply" href={j.job_url} onClick={()=>markViewed(j.id)} target="_blank" rel="noopener noreferrer">View job <ArrowUpRight size={16}/></a></div>
   </article>;
   return <>
@@ -154,10 +169,12 @@ function App() {
       <a className="brand" href="/" aria-label="Job Tracker home"><span className="mark"><BriefcaseBusiness size={22}/></span>Job Tracker</a>
       <nav aria-label="Main navigation"><button className="nav-link" onClick={()=>{setView("companies");closeJob();}}>Companies</button>
       <button className="saved" aria-pressed={filters.saved&&view==="jobs"} onClick={()=>{setView("jobs");closeJob();setFilters({...initialFilters,saved:!(filters.saved&&view==="jobs")});setLimit(30);}}><Bookmark size={18}/> {filters.saved&&view==="jobs"?"All jobs":"Saved jobs"}</button>
-      <button className="icon-button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button></nav>
+      <button className="icon-button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button>{__PUBLIC_AUTH_CONFIG__&&<Account config={__PUBLIC_AUTH_CONFIG__} identity={identity} onIdentity={setIdentity} onDashboard={()=>setDashboard(true)}/>}</nav>
     </div></header>
     <main id="main">
-      {__PUBLIC_AUTH_CONFIG__&&<Account config={__PUBLIC_AUTH_CONFIG__}/>}
+      {cloudMode&&dashboard&&identity&&Dashboard?<React.Suspense fallback={<p role="status">Loading dashboard…</p>}><Dashboard key={identity.uid} identity={identity} workspace={workspace} onBack={()=>setDashboard(false)} onSaved={kind=>{setDashboard(false);if(kind==="companies"){setView("companies");setOnlySavedCompanies(true);}else{setView("jobs");setFilters({...initialFilters,saved:true});}}} onMatch={(p:Profile)=>{setView("jobs");setFilters({...initialFilters,search:p.location.slice(0,100)});setPreference([p.role,p.skills].filter(Boolean).join(" ").slice(0,160));setSort("relevant");setLimit(30);}}/></React.Suspense>:<>
+      {cloudMode&&workspace.error&&<p className="workspace-error" role="status">{workspace.error} <button className="text-button" onClick={workspace.refresh}>Refresh workspace</button></p>}
+      {cloudMode&&workspace.busy&&!workspace.data&&<p role="status" className="muted">Loading account bookmarks…</p>}
       <section className="hero"><h1>{view==="companies"?"Explore company careers.":"Find your next opportunity."}</h1><p>{view==="companies"?"Find official employer career pages and save companies to revisit.":"Explore software engineering jobs and apply directly with employers."}</p>
         <div className="tabs" aria-label="Browse"><button aria-pressed={view==="jobs"} onClick={()=>{browseJobs();closeJob();}}>Job listings</button><button aria-pressed={view==="companies"} onClick={()=>{setView("companies");closeJob();}}>Company careers</button><button aria-pressed={view==="recent"} onClick={()=>{setView("recent");closeJob();}}>Recently viewed</button></div>
         {view==="jobs"&&<label className="search"><Search size={22}/><input aria-label="Search jobs" placeholder="Job title, company, skill or location" maxLength={160} value={filters.search} onChange={e=>update({search:e.target.value})}/>{filters.search&&<button className="icon-button" aria-label="Clear search" onClick={()=>update({search:""})}><X size={17}/></button>}</label>}
@@ -167,13 +184,13 @@ function App() {
         {selected?<><h2>{selected.title}</h2><a className="company" href={selected.careers_url} target="_blank" rel="noopener noreferrer">{selected.company}<ArrowUpRight size={14}/></a>
           <p>{selected.location}</p><dl><dt>Date posted (UTC)</dt><dd>{selected.posted_date}</dd><dt>Employment type</dt><dd>{typeLabel(selected.employment_type)||"Not specified"}</dd><dt>Work arrangement</dt><dd>{workLabels[workplace(selected)]||"Not specified"}</dd><dt>Salary</dt><dd>{selected.salary||"Not specified"}</dd><dt>Visa sponsorship</dt><dd>{selected.sponsorship==="stated"?"Available (stated; confirm with employer)":selected.sponsorship==="unavailable"?"Not available (stated)":"Not specified"}</dd><dt>Seniority</dt><dd>{selected.level||"Not specified"}</dd><dt>Technologies mentioned</dt><dd>{selected.skills?.join(", ")||"Not specified"}</dd></dl>
           <p className="muted">Read the complete job description and confirm requirements on the employer site.</p>
-          <div className="detail-actions"><a className="apply" href={selected.job_url} target="_blank" rel="noopener noreferrer" onClick={()=>markViewed(selected.id)}>Official listing <ArrowUpRight size={16}/></a><button className="secondary" onClick={()=>toggle(selected.id)}><Bookmark size={17}/>{saved.has(selected.id)?"Remove saved":"Save job"}</button><button className="secondary" onClick={()=>void share(selected.id)}><Share2 size={17}/> Share job</button></div>
+          <div className="detail-actions"><a className="apply" href={selected.job_url} target="_blank" rel="noopener noreferrer" onClick={()=>markViewed(selected.id)}>Official listing <ArrowUpRight size={16}/></a><button className="secondary" disabled={cloudBlocked} onClick={()=>toggle(selected.id)}><Bookmark size={17}/>{saved.has(selected.id)?"Remove saved":"Save job"}</button><button className="secondary" onClick={()=>void share(selected.id)}><Share2 size={17}/> Share job</button></div>
           {shareValue&&<label className="share-label">Share link<input readOnly value={shareValue} onFocus={e=>e.currentTarget.select()}/></label>}{notice&&<p role="status">{notice}</p>}
         </>:<><h2>{!snapshot&&!failed?"Checking this opportunity…":"This opportunity is no longer available here"}</h2><p>Browse current jobs or visit official company career pages.</p></>}
       </section>}
       {view==="companies"?<section aria-labelledby="directory-title"><div className="results"><h2 id="directory-title">Official company career pages</h2><span aria-live="polite">{directory.length} {directory.length===1?"company":"companies"}</span></div>
         <div className="directory-tools"><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>{choseView.current=true;setCompanySearch(e.target.value);}}/></label><label><span className="sr-only">Industry</span><select value={category} onChange={e=>{choseView.current=true;setCategory(e.target.value);}}><option value="">All industries</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label><button className="secondary" aria-pressed={onlySavedCompanies} onClick={()=>{choseView.current=true;setOnlySavedCompanies(v=>!v);}}><Bookmark size={17}/> Saved companies ({savedCompanies.length})</button></div>
-        <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p><a className="text-button company-page" aria-label={e.name+" company page"} href={companyPage(e.name)}>Company page</a>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div><button className="icon-button company-bookmark" aria-label={(savedCompanies.includes(companySlug(e.name))?"Remove saved company ":"Save company ")+e.name} aria-pressed={savedCompanies.includes(companySlug(e.name))} onClick={()=>toggleCompany(e.name)}><Bookmark size={18} fill={savedCompanies.includes(companySlug(e.name))?"currentColor":"none"}/></button></article>)}</div>
+        <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p><a className="text-button company-page" aria-label={e.name+" company page"} href={companyPage(e.name)}>Company page</a>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div><button className="icon-button company-bookmark" aria-label={(savedCompanies.includes(companySlug(e.name))?"Remove saved company ":"Save company ")+e.name} aria-pressed={savedCompanies.includes(companySlug(e.name))} disabled={cloudBlocked} onClick={()=>toggleCompany(e.name)}><Bookmark size={18} fill={savedCompanies.includes(companySlug(e.name))?"currentColor":"none"}/></button></article>)}</div>
         {!directory.length&&<p role="status">No companies found.</p>}</section>:<>
       {view==="jobs"&&isCurrent&&jobs.length>0&&<>
         <div className="filters">
@@ -205,7 +222,8 @@ function App() {
         {view==="recent"&&recent.length>0&&<button className="text-button more" onClick={()=>{setRecent([]);writeStorage(recentKey,[]);}}>Clear browsing history</button>}
       </>}
       </>}
-    </main><footer>Apply on official employer sites. Saved jobs, companies, searches and browsing history stay in this browser.</footer>
+    </>}
+    </main><footer>Apply on official employer sites. {cloudMode?"Saved jobs and companies sync to your account; searches and browsing history stay in this browser.":"Saved jobs, companies, searches and browsing history stay in this browser."}</footer>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<App/>);

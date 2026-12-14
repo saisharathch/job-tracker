@@ -104,6 +104,15 @@ jobs:
           node-version: '22'
       - name: Install static analysis and audit tools
         run: pip install 'ruff>=0.9,<1' 'bandit>=1.8,<2' 'pip-audit>=2.8,<3' -r website/requirements.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test isolated Firestore rules with synthetic accounts
+        working-directory: website/public-auth
+        run: |
+          npm install --no-audit --no-fund
+          npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
       - name: Python correctness lint
         run: ruff check --select E9,F63,F7,F82 tracker website database scripts tests
       - name: High-severity high-confidence Python security scan
@@ -174,6 +183,21 @@ jobs:
         working-directory: website/frontend
         run: npm exec playwright -- test --config=playwright.auth.config.mjs
       - name: Check enabled public build boundary
+        run: python -m scripts.check_public_build
+      - name: Build opt-in cloud workspace with synthetic configuration
+        working-directory: website/frontend
+        env:
+          PUBLIC_BOARD_AUTH_ENABLED: 'true'
+          PUBLIC_BOARD_CLOUD_ENABLED: 'true'
+          PUBLIC_BOARD_FIREBASE_PROJECT_ID: public-test-project
+          PUBLIC_BOARD_FIREBASE_APP_ID: '1:123456789:web:0123456789abcdef'
+        run: |
+          export PUBLIC_BOARD_FIREBASE_API_KEY="AIza$(printf '%035d' 0)"
+          npm run build:public
+      - name: Verify account workspace with mocked provider and database
+        working-directory: website/frontend
+        run: npm exec playwright -- test --config=playwright.workspace.config.mjs
+      - name: Check cloud workspace build boundary
         run: python -m scripts.check_public_build
       - name: Lighthouse startup shell report (advisory baseline)
         continue-on-error: true
