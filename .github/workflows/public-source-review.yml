@@ -10,6 +10,10 @@ on:
         description: Batch number (0 = rotate automatically)
         type: number
         default: 0
+      review_batch:
+        description: Employer permission review batch (1–9 at launch; distinct from live link batch)
+        type: number
+        default: 1
   schedule:
     - cron: "29 15 * * 1"
 permissions:
@@ -37,3 +41,18 @@ jobs:
           AUDIT_LINKS: ${{ github.event_name == 'schedule' || inputs.live_links == true }}
           AUDIT_BATCH: ${{ inputs.batch || 0 }}
         run: python -m scripts.public_source_review
+
+      - name: Prepare operator permission review queue
+        env:
+          REVIEW_BATCH: ${{ inputs.review_batch }}
+        run: |
+          set -euo pipefail
+          python -m scripts.public_source_onboarding --batch "${REVIEW_BATCH:-1}" --draft "$RUNNER_TEMP/public-source-proposal-draft.json"
+      - name: Downloadable incomplete proposal (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-source-proposal-draft
+          path: ${{ runner.temp }}/public-source-proposal-draft.json
+          if-no-files-found: error
+          retention-days: 7

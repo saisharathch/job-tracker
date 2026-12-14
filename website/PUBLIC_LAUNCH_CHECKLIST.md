@@ -154,3 +154,22 @@ link-only and do not assert current vacancies. In indexing mode the sitemap has
 51 URLs (homepage plus 50 employers); in default noindex mode no sitemap is
 published. Search-engine inclusion is not guaranteed. Do not enable private
 website indexing or individual job publication without existing approvals.
+
+## Employer onboarding pilot (Phase 89)
+
+- Run **Public employer source review** on main with `live_links=false` and
+  `review_batch=1` (distinct from the link-health batch).
+- Inspect the queue and optionally download the incomplete proposal artifact.
+  At launch there are nine alphabetical batches of up to five candidates.
+- Independently confirm employer-specific permission and the exact active board
+  in the collector registry. Reachable career pages and public ATS endpoints
+  alone are not permission to redistribute.
+- Complete only entries actually reviewed, using non-sensitive references and
+  actual dates. Validate with `python -m scripts.public_source_onboarding
+  --proposal path/to/reviewed-pilot.json`. Validation does not change production.
+- Propose additions to the allowlist in a separate reviewed PR; do not overwrite
+  existing entries or copy blank drafts. Leave listing mode off until the existing
+  source, collection freshness, privacy, and launch gates pass.
+- Review renewals (reported within 30 days of expiry) and investigate identity
+  conflicts before enabling new sources. Do not use the workflow as proof of
+  permission or of live vacancies.

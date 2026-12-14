@@ -587,3 +587,33 @@ For a local preview, build with `npm run build:public` in `website/frontend`,
 then from the repository root run
 `PUBLIC_BOARD_URL=https://job-tracker-public.pages.dev python -m scripts.prepare_public_metadata`.
 See [public launch checklist](website/PUBLIC_LAUNCH_CHECKLIST.md).
+
+### Phase 89 — Employer onboarding and first publication pilot
+
+The **Public employer source review** workflow includes a separate
+`review_batch` input (1–9 at launch, up to five alphabetical native board
+candidates per batch). Its offline report distinguishes missing permission,
+current reviews, renewal due within 30 days, expired/future reviews and
+catalog conflicts. Manual runs offer a seven-day downloadable JSON draft
+with **blank** evidence fields for new candidates only. The draft is not an
+approval or a publishing configuration; no existing review is overwritten.
+
+Start with `live_links=false`, `review_batch=1`. Confirm employer-specific
+redistribution permission and exact enabled collector board independently.
+Use only public terms URLs or non-sensitive permission reference IDs; never
+commit permission correspondence, credentials or private data. Review actual
+dates and complete only entries with genuine evidence. Locally validate the
+completed subset (up to five new employers) before proposing a separate change:
+
+```sh
+python -m scripts.public_source_onboarding --batch 1 --draft /tmp/pilot-draft.json
+python -m scripts.public_source_onboarding --proposal /tmp/reviewed-pilot.json
+```
+
+Draft output must be a new path. Proposal validation is read-only and verifies
+schema, exact catalog identity, duplicates and current review dates; it cannot
+establish permission, registry enablement, collection freshness or vacancies.
+Do not copy the incomplete draft into the production allowlist. Propose only
+reviewed additions, then follow the existing public listing launch gates.
+The default directory-only deployment and empty approval configuration remain
+unchanged. No new credentials, external service or hosting charge.
