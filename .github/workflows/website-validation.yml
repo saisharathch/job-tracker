@@ -134,6 +134,23 @@ jobs:
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm audit --audit-level=high
 
+      # Install the emulator's test-only Node dependencies after first-party
+      # Python/source/secret scans. Otherwise Bandit traverses vendored node-gyp
+      # Python files in node_modules. Keep every existing security gate blocking.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test isolated Firestore rules with synthetic accounts
+        working-directory: website/public-auth
+        run: |
+          npm install --no-audit --no-fund
+          npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
+      - name: Public Firestore emulator dependency audit (advisory baseline)
+        continue-on-error: true
+        working-directory: website/public-auth
+        run: npm audit --audit-level=high
+
   browser:
     # Keep the pinned Playwright browser on a supported runner image.
     runs-on: ubuntu-24.04
@@ -174,6 +191,21 @@ jobs:
         working-directory: website/frontend
         run: npm exec playwright -- test --config=playwright.auth.config.mjs
       - name: Check enabled public build boundary
+        run: python -m scripts.check_public_build
+      - name: Build opt-in cloud workspace with synthetic configuration
+        working-directory: website/frontend
+        env:
+          PUBLIC_BOARD_AUTH_ENABLED: 'true'
+          PUBLIC_BOARD_CLOUD_ENABLED: 'true'
+          PUBLIC_BOARD_FIREBASE_PROJECT_ID: public-test-project
+          PUBLIC_BOARD_FIREBASE_APP_ID: '1:123456789:web:0123456789abcdef'
+        run: |
+          export PUBLIC_BOARD_FIREBASE_API_KEY="AIza$(printf '%035d' 0)"
+          npm run build:public
+      - name: Verify account workspace with mocked provider and database
+        working-directory: website/frontend
+        run: npm exec playwright -- test --config=playwright.workspace.config.mjs
+      - name: Check cloud workspace build boundary
         run: python -m scripts.check_public_build
       - name: Lighthouse startup shell report (advisory baseline)
         continue-on-error: true

@@ -692,3 +692,82 @@ provider quotas and policies; there is no guaranteed unlimited free usage.
 Offline tests use fake Firebase configuration and a mocked provider adapter.
 Only a real deployment and a permitted Google test account can verify the
 provider consent screen, domain configuration, popup behavior and actual sign-in.
+
+### Phases 91–93 — Account experience, private dashboard and cloud workspace
+
+The public account now appears in the main navigation as a compact sign-in
+button or account menu. Google sign-in uses an accessible modal and guests
+can close it and continue browsing. The existing auth opt-in remains intact.
+The cloud workspace is a **separate, default-off opt-in**: with it disabled,
+Google sign-in and browser-local saved items still work.
+
+When cloud mode is enabled, a verified Firebase user has a private dashboard,
+career preferences, account-owned company/job bookmarks and a manual
+application tracker (Saved, Applied, Interview, Offer, Rejected, Withdrawn).
+Use the dashboard's Refresh button or reopen the site on another device to read
+changes. Firestore Lite deliberately uses bounded reads instead of background
+listeners, with no offline persistent cache or automatic migration of guest
+bookmarks. Saved job IDs still only display listings that pass existing
+freshness and approval gates. Recommendations filter/sort current approved
+listings using user preferences; no job publication or sponsorship claims are
+created. Searches and recent browsing history remain browser-local.
+
+#### Enable cloud workspace after merge
+
+1. Use the **existing separate public** Firebase project for which Google login
+   is already configured. Keep the Spark plan. Firebase Console → **Firestore
+   Database** → Create database → Standard edition, choose the location you
+   want for public user records, and start in **production/locked mode**, never
+   test mode. Do not use the private tracker project. The location choice may
+   be permanent.
+2. In Firestore → Rules, review and publish the exact rules in
+   [website/public-auth/firestore.rules](website/public-auth/firestore.rules).
+   They deny anonymous and cross-account access, allow only the authenticated
+   user's explicit subcollections, validate fixed fields and bound list
+   queries. They grant no administrative or private tracker access. Confirm
+   the rules are deployed to the correct public project's default database
+   before enabling cloud mode.
+3. Check the project's Firebase web API key restrictions allow Cloud Firestore
+   (and keep the existing Authentication API allowances). Do not reuse server
+   credentials, service accounts or secrets; the web SDK uses Firebase identity.
+4. In GitHub Actions repository **Variables**, retain the Phase 90 variables
+   and set `PUBLIC_BOARD_CLOUD_ENABLED=true` only after the rules are live.
+   Run **Publish public job board (opt-in)** on main, dry_run=false. Keep
+   listing and indexing flags unchanged. A successful build alone does not
+   validate the real database rules; test the live setup with two controlled
+   accounts before inviting the general public.
+5. Login, open the account menu → **My dashboard**, save preferences, save a
+   company in the directory, add an application, and reload. Test a second
+   device/account and verify it cannot see any prior user's data. Sign out:
+   guest browser bookmarks are separate and no profile/application data is
+   rendered. Cloud requests are disabled for guests. In case of a rules or
+   connectivity problem, cloud writes fail rather than substituting guest
+   data. Refresh the workspace to reconcile after uncertain writes.
+6. Update privacy and deletion information before public launch. Public
+   profiles, bookmarks and application notes live in the separate Firebase
+   project. Avoid sensitive personal details in notes. Account deletion
+   requires deleting the user's four Firestore subcollections (Firestore
+   does not cascade subcollections) and the Firebase Authentication user;
+   operator-assisted deletion remains necessary for full account deletion.
+7. Rollback: set `PUBLIC_BOARD_CLOUD_ENABLED=false` and republish; existing
+   Firebase records remain stored until explicitly removed. To disable
+   database access independently, publish deny-all Firestore rules. Google
+   authentication can stay enabled.
+
+Cloud mode currently displays up to 100 records per collection and caps
+each list query at 101 (detecting overflow); the UI cap is not a global
+Firestore-enforced storage quota. Concurrent edits to the same record are
+last-write-wins. No automatic periodic refresh, guest-data import, alerts,
+or account deletion UI is included. Spark includes a free database and
+daily usage quotas; monitor usage and do not enable billing without approval.
+See [Firestore quotas](https://firebase.google.com/docs/firestore/quotas).
+An enabled build has a separate deferred Firestore JS budget; guest startup
+remains bounded and does not fetch the provider or Firestore module.
+
+Rules emulator tests use a demo project only (no production access):
+```sh
+cd website/public-auth
+npm install --no-audit --no-fund
+npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
+```
+This requires Java and the emulator download. CI runs the rules tests.

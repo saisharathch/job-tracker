@@ -22,12 +22,14 @@ test("guest browsing, opt-in loading, sign in, reload and logout on a narrow scr
  await page.getByRole("button",{name:"Sign in with Google"}).click();
  await expect(page.getByRole("button",{name:"Continue with Google"})).toBeEnabled();
  await page.getByRole("button",{name:"Continue with Google"}).click();
- await expect(page.getByText("Signed in as fixture@example.com")).toBeVisible();
+ await page.getByRole("button",{name:"Account menu"}).click();
+ await expect(page.getByText("fixture@example.com")).toBeVisible();
  await page.reload();
- await expect(page.getByText("Signed in as fixture@example.com")).toBeVisible();
+ await page.getByRole("button",{name:"Account menu"}).click();
+ await expect(page.getByText("fixture@example.com")).toBeVisible();
  await page.getByRole("button",{name:"Sign out"}).click();
- await expect(page.getByRole("button",{name:"Continue with Google"})).toBeEnabled();
- await expect(page.getByText("Signed in as fixture@example.com")).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Sign in with Google"})).toBeVisible();
+ await expect(page.getByText("fixture@example.com")).toHaveCount(0);
  await page.reload();
  await expect(page.getByRole("button",{name:"Sign in with Google"})).toBeVisible();
  await page.getByRole("textbox",{name:"Find a company"}).fill("Walmart");
