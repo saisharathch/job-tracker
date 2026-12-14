@@ -101,7 +101,7 @@ shared details. No resume match score or full job description is published.
 After reviewing the live public directory and deciding that it should be
 discoverable, set repository variable `PUBLIC_BOARD_INDEXING_ENABLED=true`
 and publish again. The production build then sets matching canonical URL,
-robots directives, homepage sitemap and social title/description. Open
+robots directives, homepage and company-page sitemap and social title/description. Open
 /robots.txt and /sitemap.xml and verify the dedicated public Pages URL.
 Add the public URL to Google Search Console separately if desired. Do not
 enable indexing for the private workspace. Removing the flag and redeploying
@@ -142,3 +142,15 @@ robots restrictions and blocked/transient responses require review and never
 automatically change a company URL or remove it. Review results stay in Actions,
 not the public UI. There are no API tokens, private spreadsheet reads, or new
 hosting charges.
+
+## Company pages (Phases 87–88)
+
+After a successful release, open `/companies/walmart/` directly, follow its
+official employer link, and navigate via the related-employer and industry links.
+Use the directory's bookmark button and Saved companies filter; refresh to
+confirm persistence in that browser. Copy any company page URL from the address
+bar to share it. No account or external storage is used. Company pages are
+link-only and do not assert current vacancies. In indexing mode the sitemap has
+51 URLs (homepage plus 50 employers); in default noindex mode no sitemap is
+published. Search-engine inclusion is not guaranteed. Do not enable private
+website indexing or individual job publication without existing approvals.

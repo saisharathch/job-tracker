@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseSnapshot,freshJobs,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs,workplace,salaryRange,readFilters,jobIdFromHash} from "../public-board/src/model.ts";
-import {employers,searchEmployers} from "../public-board/src/directory.ts";
+import {employers,searchEmployers,companySlug,companyPage,companyBookmarks,directoryQuery} from "../public-board/src/directory.ts";
 const now=Date.parse("2026-12-10T15:00:00Z");
 const job={id:"a".repeat(32), company:"Example",title:"Software Engineer",location:"Chicago, IL",
   posted_date:"2026-12-09",last_seen_at:"2026-12-10T13:00:00Z",job_url:"https://careers.example.com/jobs/123",
@@ -85,4 +85,14 @@ test("stored search and shared ID are bounded and allowlisted",()=>{
   assert.equal(restored.saved,false);
   assert.equal(jobIdFromHash("#job="+job.id),job.id);
   assert.equal(jobIdFromHash("#job=<script>"),"");
+});
+
+test("company URLs and bookmark storage are stable and bounded to catalog",()=>{
+ const slugs=employers.map(e=>companySlug(e.name));
+ assert.equal(new Set(slugs).size,50);
+ assert.equal(companyPage("Hims & Hers"),"/companies/hims-and-hers/");
+ assert.equal(companyPage("Lowe's"),"/companies/lowes/");
+ assert.deepEqual(companyBookmarks(["walmart","walmart","invalid",42]),["walmart"]);
+ assert.deepEqual(directoryQuery("?view=companies&company=walmart"),{view:"companies",search:"Walmart",category:""});
+ assert.equal(directoryQuery("?company=invalid&industry=invalid").category,"");
 });

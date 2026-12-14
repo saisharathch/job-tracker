@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.check_public_build import ROOT, check
+from scripts.public_company_pages import page_files
 from tracker.public_board import CONFIG, load_sources, review_current
 
 PROJECT = "job-tracker-public"
@@ -106,9 +107,10 @@ def verification_files(root):
         files.append(("sitemap.xml", "/sitemap.xml"))
     files += [(p.relative_to(root).as_posix(), "/" + p.relative_to(root).as_posix())
               for p in sorted((root / "assets").rglob("*")) if p.is_file()]
+    files += [(name, "/" + name.removesuffix("index.html")) for name in sorted(page_files())]
     if any(not re.fullmatch(r"/[A-Za-z0-9._/-]*", path) for _, path in files):
         raise DeploymentError("Unexpected public asset path")
-    if len(files) > 20:
+    if len(files) > 20 + len(page_files()):
         raise DeploymentError("Public asset count exceeds verification budget")
     return files
 
@@ -125,7 +127,7 @@ def verify(url, root=ROOT, fetch=read, pause=time.sleep):
                 body, headers = fetch(url + path + "?release=" + digest[:16])
                 if hashlib.sha256(body).hexdigest() != digest:
                     raise DeploymentError("Deployed files do not match the validated build")
-                if path == "/" and (headers.get("X-Content-Type-Options", "").lower() != "nosniff"
+                if (path == "/" or path.startswith("/companies/")) and (headers.get("X-Content-Type-Options", "").lower() != "nosniff"
                                      or "frame-ancestors 'none'" not in headers.get("Content-Security-Policy", "")):
                     raise DeploymentError("Required public security headers are missing")
             return len(expected)

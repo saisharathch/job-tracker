@@ -85,7 +85,7 @@ jobs:
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         working-directory: website/frontend
         run: npm run build:public
-      - name: Prepare public homepage metadata
+      - name: Generate public company pages and metadata
         if: ${{ steps.preflight.outputs.deploy == 'true' }}
         env:
           PUBLIC_BOARD_URL: ${{ steps.preflight.outputs.url }}

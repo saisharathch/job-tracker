@@ -256,3 +256,19 @@ export function searchEmployers(query:string,category="") {
   const q=query.toLowerCase().trim();
   return employers.filter(e=>e.name.toLowerCase().includes(q)&&(!category||e.category===category));
 }
+
+export function companySlug(name:string) {
+  return name.toLowerCase().replace(/&/g," and ").replace(/['’]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
+}
+export function companyPage(name:string) { return "/companies/"+companySlug(name)+"/"; }
+export function companyBookmarks(value:unknown):string[] {
+  const allowed=new Set(employers.map(e=>companySlug(e.name)));
+  return Array.isArray(value)?[...new Set(value.filter((x):x is string=>typeof x==="string"&&allowed.has(x)))]:[];
+}
+export function directoryQuery(search:string) {
+  const query=new URLSearchParams(search);
+  const company=employers.find(e=>companySlug(e.name)===query.get("company"));
+  const industry=query.get("industry")||"";
+  return {view:query.get("view")==="jobs"?"jobs" as const:query.get("view")==="companies"?"companies" as const:null,
+          search:company?.name||"",category:categories.includes(industry)?industry:""};
+}
