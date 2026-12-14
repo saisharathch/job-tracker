@@ -559,3 +559,31 @@ approval list remains empty and the existing listing opt-in is unchanged.
 See [public launch and deployment checklist](website/PUBLIC_LAUNCH_CHECKLIST.md).
 This is a review/reporting phase; no public UI deployment is required for the
 new workflow.
+
+### Phases 86–88 — Backup readiness, company pages and public navigation
+
+The failed backup run [49195142091](https://github.com/saisharathch/job-tracker/actions/runs/49195142091)
+stopped at configuration validation because `BACKUP_ENCRYPTION_KEY` was missing.
+The backup workflow now offers a manual `configuration_only` check for the
+existing secrets. It does not contact the database or upload an artifact, and
+reports that no backup was made. Missing or malformed configuration still fails
+scheduled and manual runs. The owner must configure the key as described in
+Phase 61, securely retaining it outside GitHub, then run a real backup on main.
+Never rotate an existing recovery key casually or store it in source code.
+
+The public directory now opens first in directory-only mode and supports
+browser-local saved companies, industry filtering and shareable static
+`/companies/<slug>/` landing pages (50 at implementation). The pages provide
+official employer links, related employers, and no claims of live vacancies.
+They are generated from the checked-in public catalog, are usable without
+JavaScript and have unique title and description metadata. The existing
+indexing opt-in generates canonical URLs and a sitemap containing the homepage
+and all company pages. Without consent, pages remain noindex and no sitemap
+is deployed. The public build validates exact company page content and checks
+each page during production readback. No new paid services, credentials,
+public source approvals or private website changes are required.
+
+For a local preview, build with `npm run build:public` in `website/frontend`,
+then from the repository root run
+`PUBLIC_BOARD_URL=https://job-tracker-public.pages.dev python -m scripts.prepare_public_metadata`.
+See [public launch checklist](website/PUBLIC_LAUNCH_CHECKLIST.md).

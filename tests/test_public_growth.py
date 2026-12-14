@@ -14,7 +14,7 @@ NOW = datetime(2026, 12, 13, 14, tzinfo=timezone.utc)
 
 
 class PublicGrowthTests(unittest.TestCase):
-    def test_indexing_is_explicit_and_homepage_only(self):
+    def test_indexing_is_explicit_for_homepage_and_companies(self):
         marker = '<head><meta name="robots" content="noindex,nofollow"/></head>'
         with TemporaryDirectory() as path:
             root = Path(path)

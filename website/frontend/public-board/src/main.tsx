@@ -1,15 +1,16 @@
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {ArrowUpRight, Bookmark, BriefcaseBusiness, Search, MapPin, SlidersHorizontal, Moon, Sun, Share2, X} from "lucide-react";
 import {parseSnapshot, freshJobs, filterJobs, EIGHT_HOURS, compactLocation, preferenceTerms, matchingTerms, orderJobs,
   initialFilters, readFilters, jobIdFromHash, workplace, LEVELS, TYPES, SKILLS} from "./model";
 import type {Snapshot, Filters, Job} from "./model";
-import {searchEmployers, categories} from "./directory";
+import {searchEmployers, categories, companySlug, companyPage, companyBookmarks, directoryQuery} from "./directory";
 import "./style.css";
 
 const storageKey = "job-tracker-public-saved-v1";
 const recentKey = "job-tracker-public-recent-v1";
 const preferencesKey = "job-tracker-public-filters-v1";
+const companyKey="job-tracker-public-companies-v1";
 const themeKey="job-tracker-public-theme";
 function readStorage(key:string):unknown {
   try {return JSON.parse(localStorage.getItem(key)||"null");} catch {return null;}
@@ -36,9 +37,23 @@ function App() {
   const [saved,setSaved] = useState(()=>new Set(readIds(storageKey,5000)));
   const [recent,setRecent]=useState(()=>readIds(recentKey,30));
   const [limit,setLimit] = useState(30);
-  const [view,setView] = useState<"jobs"|"companies"|"recent">("jobs");
-  const [companySearch,setCompanySearch] = useState("");
-  const [category,setCategory]=useState("");
+  const [entry] = useState(()=>directoryQuery(location.search));
+  const initialView=entry.view||(jobIdFromHash(location.hash)?"jobs":"companies");
+  const [view,changeView] = useState<"jobs"|"companies"|"recent">(initialView);
+  const choseView=useRef(!!entry.view||!!jobIdFromHash(location.hash));
+  const setView=(next:"jobs"|"companies"|"recent")=>{choseView.current=true;changeView(next);};
+  const [companySearch,setCompanySearch] = useState(entry.search);
+  const [category,setCategory]=useState(entry.category);
+  const [savedCompanies,setSavedCompanies]=useState(()=>companyBookmarks(readStorage(companyKey)));
+  const [onlySavedCompanies,setOnlySavedCompanies]=useState(false);
+  const toggleCompany=(name:string)=>{
+    choseView.current=true;
+    const slug=companySlug(name);
+    setSavedCompanies(old=>{
+      const next=old.includes(slug)?old.filter(x=>x!==slug):[...old,slug];
+      writeStorage(companyKey,next);return next;
+    });
+  };
   const [preference,setPreference] = useState("");
   const [sort,setSort] = useState<"latest"|"relevant">("latest");
   const [advanced,setAdvanced]=useState(false);
@@ -66,7 +81,7 @@ function App() {
         const r = await fetch("/jobs.json",{cache:"no-cache",signal:request.signal});
         if (!r.ok) throw new Error("Unavailable");
         const data = parseSnapshot(await r.json());
-        if (active && !request.signal.aborted) {setSnapshot(data);setFailed(false);setNow(Date.now());}
+        if (active && !request.signal.aborted) {setSnapshot(data);setFailed(false);setNow(Date.now());if(!choseView.current){choseView.current=true;if(data.generated_at!==null)changeView("jobs");}}
       } catch {if (active && controller===request) setFailed(true);}
       finally {window.clearTimeout(timeout); }
     };
@@ -113,7 +128,7 @@ function App() {
   const visible=view==="recent"?recent.flatMap(id=>{const j=currentById.get(id);return j?[j]:[];}):filtered;
   const generated = snapshot?.generated_at ? Date.parse(snapshot.generated_at) : NaN;
   const isCurrent = Number.isFinite(generated) && generated <= now && now-generated <= EIGHT_HOURS;
-  const directory=useMemo(()=>searchEmployers(companySearch,category),[companySearch,category]);
+  const directory=useMemo(()=>searchEmployers(companySearch,category).filter(e=>!onlySavedCompanies||savedCompanies.includes(companySlug(e.name))),[companySearch,category,onlySavedCompanies,savedCompanies]);
   const countByCompany=useMemo(()=>{const counts=new Map<string,number>();for(const j of jobs)counts.set(j.company,(counts.get(j.company)||0)+1);return counts;},[jobs]);
   const clear=()=>{setFilters({...initialFilters,saved:filters.saved});setLimit(30);setPreference("");setSort("latest");};
   const browseJobs=()=>{setView("jobs");update({saved:false});};
@@ -139,7 +154,7 @@ function App() {
       <button className="icon-button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button></nav>
     </div></header>
     <main id="main">
-      <section className="hero"><h1>Find your next opportunity.</h1><p>Explore software engineering jobs and apply directly with employers.</p>
+      <section className="hero"><h1>{view==="companies"?"Explore company careers.":"Find your next opportunity."}</h1><p>{view==="companies"?"Find official employer career pages and save companies to revisit.":"Explore software engineering jobs and apply directly with employers."}</p>
         <div className="tabs" aria-label="Browse"><button aria-pressed={view==="jobs"} onClick={()=>{browseJobs();closeJob();}}>Job listings</button><button aria-pressed={view==="companies"} onClick={()=>{setView("companies");closeJob();}}>Company careers</button><button aria-pressed={view==="recent"} onClick={()=>{setView("recent");closeJob();}}>Recently viewed</button></div>
         {view==="jobs"&&<label className="search"><Search size={22}/><input aria-label="Search jobs" placeholder="Job title, company, skill or location" maxLength={160} value={filters.search} onChange={e=>update({search:e.target.value})}/>{filters.search&&<button className="icon-button" aria-label="Clear search" onClick={()=>update({search:""})}><X size={17}/></button>}</label>}
       </section>
@@ -152,9 +167,9 @@ function App() {
           {shareValue&&<label className="share-label">Share link<input readOnly value={shareValue} onFocus={e=>e.currentTarget.select()}/></label>}{notice&&<p role="status">{notice}</p>}
         </>:<><h2>{!snapshot&&!failed?"Checking this opportunity…":"This opportunity is no longer available here"}</h2><p>Browse current jobs or visit official company career pages.</p></>}
       </section>}
-      {view==="companies"?<section aria-labelledby="directory-title"><div className="results"><h2 id="directory-title">Official company career pages</h2><span>{directory.length} {directory.length===1?"company":"companies"}</span></div>
-        <div className="directory-tools"><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>setCompanySearch(e.target.value)}/></label><label><span className="sr-only">Industry</span><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All industries</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label></div>
-        <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div></article>)}</div>
+      {view==="companies"?<section aria-labelledby="directory-title"><div className="results"><h2 id="directory-title">Official company career pages</h2><span aria-live="polite">{directory.length} {directory.length===1?"company":"companies"}</span></div>
+        <div className="directory-tools"><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>{choseView.current=true;setCompanySearch(e.target.value);}}/></label><label><span className="sr-only">Industry</span><select value={category} onChange={e=>{choseView.current=true;setCategory(e.target.value);}}><option value="">All industries</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label><button className="secondary" aria-pressed={onlySavedCompanies} onClick={()=>{choseView.current=true;setOnlySavedCompanies(v=>!v);}}><Bookmark size={17}/> Saved companies ({savedCompanies.length})</button></div>
+        <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p><a className="text-button company-page" aria-label={e.name+" company page"} href={companyPage(e.name)}>Company page</a>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div><button className="icon-button company-bookmark" aria-label={(savedCompanies.includes(companySlug(e.name))?"Remove saved company ":"Save company ")+e.name} aria-pressed={savedCompanies.includes(companySlug(e.name))} onClick={()=>toggleCompany(e.name)}><Bookmark size={18} fill={savedCompanies.includes(companySlug(e.name))?"currentColor":"none"}/></button></article>)}</div>
         {!directory.length&&<p role="status">No companies found.</p>}</section>:<>
       {view==="jobs"&&isCurrent&&jobs.length>0&&<>
         <div className="filters">
@@ -186,7 +201,7 @@ function App() {
         {view==="recent"&&recent.length>0&&<button className="text-button more" onClick={()=>{setRecent([]);writeStorage(recentKey,[]);}}>Clear browsing history</button>}
       </>}
       </>}
-    </main><footer>Apply on official employer sites. Saved jobs, searches and browsing history stay in this browser.</footer>
+    </main><footer>Apply on official employer sites. Saved jobs, companies, searches and browsing history stay in this browser.</footer>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<App/>);

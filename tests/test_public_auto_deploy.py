@@ -7,6 +7,7 @@ import unittest
 from scripts.check_public_build import check
 from scripts.public_deployment import verification_files, DeploymentError
 from scripts.public_release import stamp, validate_release
+from scripts.prepare_public_metadata import prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 AUTO = (ROOT / ".github/workflows/public-board-directory-auto.yml").read_text()
@@ -67,6 +68,9 @@ class PublicAutoDeployTests(unittest.TestCase):
             check(root)  # PR builds need no production stamp.
             with self.assertRaises(DeploymentError):
                 verification_files(root)
+            template = '<head><meta name="robots" content="noindex,nofollow"/></head>'
+            (root / "index.html").write_text(template)
+            prepare(root, "https://job-tracker-public.pages.dev", False)
             marker = stamp(root, "a"*40, False, False)
             self.assertEqual(marker, {"version":1,"revision":"a"*40,"mode":"directory","indexing":False})
             self.assertEqual(json.loads((root / "release.json").read_text()), marker)
@@ -80,7 +84,8 @@ class PublicAutoDeployTests(unittest.TestCase):
             (root / "release.json").write_text(json.dumps(dict(marker, mode="listings")))
             with self.assertRaises(ValueError):
                 check(root)
-            (root / "sitemap.xml").write_text("test")
+            (root / "index.html").write_text(template)
+            prepare(root, "https://job-tracker-public.pages.dev", True)
             (root / "jobs.json").write_text('{"version":2,"generated_at":"2026-12-13T21:00:00Z","jobs":[]}')
             self.assertEqual(stamp(root, "b"*40, True, True)["mode"], "listings")
             check(root)

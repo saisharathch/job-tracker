@@ -43,8 +43,7 @@ test("empty public snapshot offers official company careers without private API"
  await page.route("**/jobs.json",r=>r.fulfill({json:{version:1,generated_at:null,jobs:[]}}));
  await page.setViewportSize({width:320,height:700});
  await page.goto(origin);
- await expect(page.getByText("Individual job listings are not published yet. Browse the official company career pages for openings.",{exact:true})).toBeVisible();
- await page.getByRole("button",{name:"Browse company careers",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Explore company careers."})).toBeVisible();
  await expect(page.getByRole("heading",{name:"Official company career pages"})).toBeVisible();
  await page.getByRole("textbox",{name:"Find a company"}).fill("Walmart");
  await expect(page.getByRole("link",{name:"Walmart",exact:true})).toHaveAttribute("href","https://careers.walmart.com/us/en/home");
@@ -95,4 +94,26 @@ test("expired shared job cannot expose the listing",async({page})=>{
  await page.goto(origin+"/#job="+data.jobs[0].id);
  await expect(page.getByText("This opportunity is no longer available here")).toBeVisible();
  await expect(page.getByRole("link",{name:"Official listing"})).toHaveCount(0);
+});
+
+test("company page is shareable and company bookmarks persist",async({page})=>{
+ await page.route("**/jobs.json",r=>r.fulfill({json:{version:1,generated_at:null,jobs:[]}}));
+ await page.setViewportSize({width:320,height:700});
+ await page.goto(origin);
+ await page.getByRole("textbox",{name:"Find a company"}).fill("Walmart");
+ await page.getByRole("button",{name:"Save company Walmart"}).click();
+ await page.reload();
+ await page.getByRole("button",{name:"Saved companies (1)"}).click();
+ await expect(page.getByRole("link",{name:"Walmart",exact:true})).toBeVisible();
+ await page.getByRole("link",{name:"Walmart company page"}).click();
+ await expect(page).toHaveURL(/\/companies\/walmart\/$/);
+ await expect(page.getByRole("heading",{name:"Walmart careers",exact:true})).toBeVisible();
+ await expect(page.getByRole("link",{name:"Visit official careers"})).toHaveAttribute("href","https://careers.walmart.com/us/en/home");
+ await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content","noindex,nofollow");
+ await page.reload();
+ await expect(page.getByRole("heading",{name:"Walmart careers",exact:true})).toBeVisible();
+ await page.getByRole("link",{name:"Find and bookmark Walmart in the directory"}).click();
+ await expect(page.getByRole("textbox",{name:"Find a company"})).toHaveValue("Walmart");
+ await expect(page.getByRole("button",{name:"Remove saved company Walmart"})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

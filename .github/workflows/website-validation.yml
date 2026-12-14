@@ -75,6 +75,10 @@ jobs:
         working-directory: website/frontend
       - run: npm run build:public
         working-directory: website/frontend
+      - name: Generate synthetic public company pages
+        env:
+          PUBLIC_BOARD_URL: https://job-tracker-public.pages.dev
+        run: python -m scripts.prepare_public_metadata
       - name: Validate standalone public deployment output
         run: python -m scripts.check_public_build
       - name: Enforce JavaScript bundle budget
@@ -150,6 +154,10 @@ jobs:
         working-directory: website/frontend
       - run: npm run build:public
         working-directory: website/frontend
+      - name: Generate synthetic public company pages
+        env:
+          PUBLIC_BOARD_URL: https://job-tracker-public.pages.dev
+        run: python -m scripts.prepare_public_metadata
       - name: Desktop, mobile and accessibility smoke tests (mock API)
         working-directory: website/frontend
         run: npm exec playwright -- test

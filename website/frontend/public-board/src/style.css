@@ -71,3 +71,11 @@ footer{border-top:1px solid var(--line);text-align:center;padding:20px;color:var
  .directory-tools{align-items:stretch;flex-direction:column}
 }
 @media(max-width:360px){.brand{font-size:15px;gap:5px}.mark{width:30px;height:30px}.nav{padding:10px 8px}.saved{padding:7px;gap:4px}.tabs{gap:5px}.tabs button{font-size:13px;padding:8px 10px}.filters label{flex-basis:100%}.advanced label:not(.check){flex-basis:100%}}
+
+.employer>div:nth-child(2){min-width:0;flex:1}
+.company-page{display:block;width:fit-content;min-height:28px}
+.company-bookmark{margin-left:auto}
+.secondary[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+.directory-tools{flex-wrap:wrap}
+.company-related{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;padding-left:20px}
+.company-related a{display:inline-block;padding:6px 0}

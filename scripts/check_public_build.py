@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tracker.matcher import TECH
 from scripts.public_release import validate_release
+from scripts.public_company_pages import page_files, validate_pages
 
 ROOT = Path("website/frontend/public-board/dist")
 REQUIRED = {"index.html", "jobs.json", "_headers", "robots.txt", "manifest.webmanifest",
@@ -36,11 +37,14 @@ def validate_snapshot(data):
 
 def check(root=ROOT):
     files = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    pages = page_files()
     if not REQUIRED.issubset(files) or any(
-        f not in REQUIRED | OPTIONAL and not (f.startswith("assets/") and Path(f).suffix in {".js", ".css"})
+        f not in REQUIRED | OPTIONAL | pages and not (f.startswith("assets/") and Path(f).suffix in {".js", ".css"})
         for f in files
     ):
         raise ValueError("Unexpected public build files")
+    if files & pages or "release.json" in files or "sitemap.xml" in files:
+        validate_pages(root, files)
     raw = (root / "jobs.json").read_bytes()
     if len(raw) > 2_000_000:
         raise ValueError("Public data budget exceeded")

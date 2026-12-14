@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from scripts import public_deployment as d
+from scripts.prepare_public_metadata import prepare
 
 URL = "https://job-tracker-public-abc.pages.dev"
 ACCOUNT = "a" * 32
@@ -65,12 +66,15 @@ class PublicDeploymentTests(unittest.TestCase):
                 (root / name).write_text(name)
             (root / "jobs.json").write_text('{"version":1,"generated_at":null,"jobs":[]}')
             (root / "release.json").write_text(json.dumps({"version":1,"revision":"a"*40,"mode":"directory","indexing":False}))
+            (root / "index.html").write_text('<head><meta name="robots" content="noindex,nofollow"/></head>')
+            prepare(root, URL, False)
             headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'none'"}
             def serve(url):
                 path = url.removeprefix(URL).split("?")[0]
-                return (root / (path.removeprefix("/") or "index.html")).read_bytes(), headers
+                return (root / (path.removeprefix("/") + "index.html" if path.endswith("/") else path.removeprefix("/"))).read_bytes(), headers
             fetch = Mock(side_effect=serve)
-            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 8)
+            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 58)
+            self.assertTrue(any("/companies/walmart/?release=" in call.args[0] for call in fetch.call_args_list))
             self.assertTrue(all(not call.kwargs for call in fetch.call_args_list))
             self.assertTrue(any("/release.json?release=" in call.args[0] for call in fetch.call_args_list))
             bad = Mock(return_value=(b"not deployed", headers))
