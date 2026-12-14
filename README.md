@@ -617,3 +617,78 @@ Do not copy the incomplete draft into the production allowlist. Propose only
 reviewed additions, then follow the existing public listing launch gates.
 The default directory-only deployment and empty approval configuration remain
 unchanged. No new credentials, external service or hosting charge.
+
+### Phase 90 — Optional public Google sign-in
+
+Public accounts use the Firebase Authentication web SDK, isolated from the
+private tracker. Anonymous company and job browsing, approval gates and the
+existing Cloudflare Pages deployment are unchanged. Google sign-in is disabled
+by default; an enabled build loads the provider SDK only after a visitor chooses
+the account action or a previously signed-in tab restores its session. Google
+handles the password and consent screen; the app uses Firebase's observed
+identity, tab-session persistence and explicit sign-out. No passwords or
+provider tokens are sent to the job tracker backend or stored by application
+code. Firebase manages its own authentication session storage.
+
+#### Owner setup (one-time, after reviewing and merging)
+
+1. Open [Firebase Console](https://console.firebase.google.com/) and create a
+   **separate public Job Tracker project**. Keep the Spark/no-cost plan, decline
+   optional Analytics, and do not create Firestore, Storage or other services
+   for this phase. Do not reuse the private application's Google project.
+2. In Project settings, register a **web app** (Firebase Hosting is not needed).
+   Copy its web configuration `projectId`, `apiKey`, and `appId`. These are
+   public Firebase app identifiers, not a service-account key or OAuth secret.
+   See [Firebase API key guidance](https://firebase.google.com/docs/projects/api-keys).
+3. In Authentication, select Get started and enable **Google** as the only
+   sign-in provider. Configure the public app display name and support email.
+   Follow [Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin).
+4. In Authentication → Settings → Authorized domains add the exact public
+   domain `job-tracker-public.pages.dev`. Do not authorize the private
+   site, arbitrary previews or localhost on the production project. Use a
+   separate test project for local sign-in. The app derives the handler domain
+   from the project ID (`PROJECT_ID.firebaseapp.com`).
+5. In GitHub → Settings → Secrets and variables → Actions → Variables, add:
+   
+   | Variable | Value |
+   | --- | --- |
+   | `PUBLIC_BOARD_FIREBASE_PROJECT_ID` | Public Firebase project ID |
+   | `PUBLIC_BOARD_FIREBASE_API_KEY` | Firebase web app API key |
+   | `PUBLIC_BOARD_FIREBASE_APP_ID` | Firebase web app ID |
+   | `PUBLIC_BOARD_AUTH_ENABLED` | `true` only when ready to launch |
+   
+   Never paste a private Google Sheets credential, Firebase admin service-account
+   JSON, OAuth client secret, access token or any server credential into these
+   variables. Review API restrictions using the Firebase guidance; web identifiers
+   are visible in an enabled public bundle. Keep existing private secrets untouched.
+6. Before enabling public registration, publish suitable privacy/account deletion
+   information and finalize the support contact in the provider settings. Firebase
+   stores public user accounts (including user ID and email). To fulfill deletion
+   requests at this phase, the owner removes the account in Firebase Authentication
+   → Users; there is no self-service account deletion UI yet.
+7. Run **Publish public job board (opt-in)** manually on main, with
+   `dry_run=false`. Leave the existing listings approval flags unchanged.
+   Variable changes alone do not trigger a deployment. A missing/malformed
+   enabled configuration fails the build rather than deploying broken sign-in.
+8. On the public homepage, browse while signed out, then select **Sign in with
+   Google** and **Continue with Google**. Complete the provider popup, refresh the
+   same tab, sign out, and try a second test account. Test desktop and mobile with
+   an allowed popup. If it is blocked or unavailable, guest browsing still works;
+   the app intentionally has no cross-origin redirect fallback.
+9. To roll back, set `PUBLIC_BOARD_AUTH_ENABLED=false` and republish.
+   The disabled build omits the provider bundle and retains the original
+   same-origin security policy. Disable the Google provider in Firebase if
+   account sign-in must stop independently of the deployment; previously created
+   Firebase accounts are not automatically deleted.
+
+There is no private API access, database, server authorization, role, profile,
+account-synced bookmark or application tracker in Phase 90. Saved jobs,
+companies, filters and browsing history are browser-local and shared by users
+of the same browser profile; they are not user-account data. Future protected
+APIs must independently verify ID tokens and enforce ownership server-side.
+Google social sign-in is available on Firebase's Spark plan, subject to
+provider quotas and policies; there is no guaranteed unlimited free usage.
+
+Offline tests use fake Firebase configuration and a mocked provider adapter.
+Only a real deployment and a permitted Google test account can verify the
+provider consent screen, domain configuration, popup behavior and actual sign-in.

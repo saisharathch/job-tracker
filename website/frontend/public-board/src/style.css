@@ -79,3 +79,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:20px;color:var
 .directory-tools{flex-wrap:wrap}
 .company-related{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;padding-left:20px}
 .company-related a{display:inline-block;padding:6px 0}
+
+.account-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 0 0;color:var(--muted);font-size:14px}
+.account-bar span{overflow-wrap:anywhere;min-width:0}.account-identity{font-weight:650;color:var(--ink)}
+.account-bar button:disabled{opacity:.65;cursor:wait}

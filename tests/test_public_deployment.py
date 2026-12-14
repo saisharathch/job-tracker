@@ -85,6 +85,20 @@ class PublicDeploymentTests(unittest.TestCase):
             self.assertEqual(pause.call_count, d.ATTEMPTS - 1)
             with self.assertRaises(d.DeploymentError):
                 d.verify("https://private-job-tracker.pages.dev", root, bad, pause)
+            # An enabled auth release must also read back the exact generated
+            # CSP and popup-compatible COOP, rather than merely frame-ancestors.
+            auth_policy = "default-src 'self'; frame-ancestors 'none'; frame-src https://public-test-project.firebaseapp.com"
+            (root / "_headers").write_text("/*\n  Content-Security-Policy: " + auth_policy + "\n")
+            headers["Content-Security-Policy"] = auth_policy
+            headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+            self.assertEqual(d.verify(URL, root, fetch, lambda _: None), 58)
+            headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            with self.assertRaises(d.DeploymentError):
+                d.verify(URL, root, fetch, lambda _: None)
+            headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+            headers["Content-Security-Policy"] = auth_policy + "; script-src *"
+            with self.assertRaises(d.DeploymentError):
+                d.verify(URL, root, fetch, lambda _: None)
             no_headers = Mock(side_effect=lambda url: (serve(url)[0], {}))
             with self.assertRaises(d.DeploymentError):
                 d.verify(URL, root, no_headers, lambda _: None)
