@@ -104,15 +104,6 @@ jobs:
           node-version: '22'
       - name: Install static analysis and audit tools
         run: pip install 'ruff>=0.9,<1' 'bandit>=1.8,<2' 'pip-audit>=2.8,<3' -r website/requirements.txt
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Test isolated Firestore rules with synthetic accounts
-        working-directory: website/public-auth
-        run: |
-          npm install --no-audit --no-fund
-          npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
       - name: Python correctness lint
         run: ruff check --select E9,F63,F7,F82 tracker website database scripts tests
       - name: High-severity high-confidence Python security scan
@@ -142,6 +133,23 @@ jobs:
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm audit --audit-level=high
+
+      # Install the emulator's test-only Node dependencies after first-party
+      # Python/source/secret scans. Otherwise Bandit traverses vendored node-gyp
+      # Python files in node_modules. Keep every existing security gate blocking.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test isolated Firestore rules with synthetic accounts
+        working-directory: website/public-auth
+        run: |
+          npm install --no-audit --no-fund
+          npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
+      - name: Public Firestore emulator dependency audit (advisory baseline)
+        continue-on-error: true
+        working-directory: website/public-auth
+        run: npm audit --audit-level=high
 
   browser:
     # Keep the pinned Playwright browser on a supported runner image.
