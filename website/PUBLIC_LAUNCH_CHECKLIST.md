@@ -173,3 +173,21 @@ website indexing or individual job publication without existing approvals.
 - Review renewals (reported within 30 days of expiry) and investigate identity
   conflicts before enabling new sources. Do not use the workflow as proof of
   permission or of live vacancies.
+
+## Public accounts (Phase 90, optional)
+
+- Keep `PUBLIC_BOARD_AUTH_ENABLED` unset/false until the separate public
+  Firebase project, Google provider and exact public authorized domain are ready.
+  Follow the Phase 90 README setup; do not reuse private credentials.
+- Publish with the existing directory/listing approval settings unchanged.
+  Check the public homepage and static company pages as a guest.
+- Verify Google popup sign-in with a test account, refresh the same tab, sign
+  out, then sign in as a second account. Confirm no private site access and
+  distinguish browser-local bookmarks from future account-owned data.
+- Test a blocked popup and unavailable provider; anonymous directory/search
+  must remain usable. Verify actual Firebase consent, domain, quota and privacy
+  configuration separately from synthetic CI.
+- Confirm support and deletion procedures before inviting the general public.
+  No new database, paid hosting or admin credential is required.
+- Rollback: unset/disable auth and republish; disabling the provider in Firebase
+  is a separate operator action. Do not alter public listing gates.

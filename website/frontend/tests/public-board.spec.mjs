@@ -45,6 +45,7 @@ test("empty public snapshot offers official company careers without private API"
  await page.goto(origin);
  await expect(page.getByRole("heading",{name:"Explore company careers."})).toBeVisible();
  await expect(page.getByRole("heading",{name:"Official company career pages"})).toBeVisible();
+ await expect(page.getByRole("button",{name:"Sign in with Google"})).toHaveCount(0);
  await page.getByRole("textbox",{name:"Find a company"}).fill("Walmart");
  await expect(page.getByRole("link",{name:"Walmart",exact:true})).toHaveAttribute("href","https://careers.walmart.com/us/en/home");
  await expect(page.getByRole("link",{name:"View job"})).toHaveCount(0);

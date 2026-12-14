@@ -6,6 +6,9 @@ import {parseSnapshot, freshJobs, filterJobs, EIGHT_HOURS, compactLocation, pref
 import type {Snapshot, Filters, Job} from "./model";
 import {searchEmployers, categories, companySlug, companyPage, companyBookmarks, directoryQuery} from "./directory";
 import "./style.css";
+import {Account} from "./Account";
+import type {PublicAuthConfig} from "./auth-config";
+declare const __PUBLIC_AUTH_CONFIG__: PublicAuthConfig|null;
 
 const storageKey = "job-tracker-public-saved-v1";
 const recentKey = "job-tracker-public-recent-v1";
@@ -154,6 +157,7 @@ function App() {
       <button className="icon-button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button></nav>
     </div></header>
     <main id="main">
+      {__PUBLIC_AUTH_CONFIG__&&<Account config={__PUBLIC_AUTH_CONFIG__}/>}
       <section className="hero"><h1>{view==="companies"?"Explore company careers.":"Find your next opportunity."}</h1><p>{view==="companies"?"Find official employer career pages and save companies to revisit.":"Explore software engineering jobs and apply directly with employers."}</p>
         <div className="tabs" aria-label="Browse"><button aria-pressed={view==="jobs"} onClick={()=>{browseJobs();closeJob();}}>Job listings</button><button aria-pressed={view==="companies"} onClick={()=>{setView("companies");closeJob();}}>Company careers</button><button aria-pressed={view==="recent"} onClick={()=>{setView("recent");closeJob();}}>Recently viewed</button></div>
         {view==="jobs"&&<label className="search"><Search size={22}/><input aria-label="Search jobs" placeholder="Job title, company, skill or location" maxLength={160} value={filters.search} onChange={e=>update({search:e.target.value})}/>{filters.search&&<button className="icon-button" aria-label="Clear search" onClick={()=>update({search:""})}><X size={17}/></button>}</label>}

@@ -119,6 +119,10 @@ def verify(url, root=ROOT, fetch=read, pause=time.sleep):
     if not isinstance(url, str) or not url.startswith("https://") or not SUBDOMAIN_RE.fullmatch(url[8:]):
         raise DeploymentError("Unexpected production verification URL")
     files = verification_files(root)
+    auth_headers = (root / "_headers").read_text(encoding="utf-8")
+    auth_policy = next((line.strip().split(": ", 1)[1] for line in auth_headers.splitlines()
+                        if line.strip().startswith("Content-Security-Policy: ")
+                        and "frame-src https://" in line), None)
     expected = [(path, hashlib.sha256((root / name).read_bytes()).hexdigest()) for name, path in files]
     for attempt in range(ATTEMPTS):
         try:
@@ -127,6 +131,10 @@ def verify(url, root=ROOT, fetch=read, pause=time.sleep):
                 body, headers = fetch(url + path + "?release=" + digest[:16])
                 if hashlib.sha256(body).hexdigest() != digest:
                     raise DeploymentError("Deployed files do not match the validated build")
+                if path == "/" and auth_policy:
+                    if (headers.get("Cross-Origin-Opener-Policy", "").lower() != "same-origin-allow-popups"
+                            or headers.get("Content-Security-Policy", "").strip() != auth_policy):
+                        raise DeploymentError("Public authentication security headers do not match the validated build")
                 if (path == "/" or path.startswith("/companies/")) and (headers.get("X-Content-Type-Options", "").lower() != "nosniff"
                                      or "frame-ancestors 'none'" not in headers.get("Content-Security-Policy", "")):
                     raise DeploymentError("Required public security headers are missing")

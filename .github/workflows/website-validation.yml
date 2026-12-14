@@ -161,6 +161,20 @@ jobs:
       - name: Desktop, mobile and accessibility smoke tests (mock API)
         working-directory: website/frontend
         run: npm exec playwright -- test
+      - name: Build opt-in public authentication with synthetic configuration
+        working-directory: website/frontend
+        env:
+          PUBLIC_BOARD_AUTH_ENABLED: 'true'
+          PUBLIC_BOARD_FIREBASE_PROJECT_ID: public-test-project
+          PUBLIC_BOARD_FIREBASE_APP_ID: '1:123456789:web:0123456789abcdef'
+        run: |
+          export PUBLIC_BOARD_FIREBASE_API_KEY="AIza$(printf '%035d' 0)"
+          npm run build:public
+      - name: Verify opt-in authentication UI with mocked provider (no Google requests)
+        working-directory: website/frontend
+        run: npm exec playwright -- test --config=playwright.auth.config.mjs
+      - name: Check enabled public build boundary
+        run: python -m scripts.check_public_build
       - name: Lighthouse startup shell report (advisory baseline)
         continue-on-error: true
         working-directory: website/frontend
