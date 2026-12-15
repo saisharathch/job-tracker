@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "researched_on": "2026-12-15",
+  "providers": {
+    "ashby": {
+      "documentation": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+      "terms_reference": "https://www.ashbyhq.com/resources/terms",
+      "finding": "Documents publishing an organization's own job postings to its own careers page. Customer terms are not a third-party aggregator license."
+    },
+    "greenhouse": {
+      "documentation": "https://docs.greenhouse.io/job-board.html",
+      "terms_reference": "https://www.greenhouse.com/legal",
+      "finding": "Documents publicly accessible GET endpoints to build a company's careers pages; technical access and the legal index do not establish independent collection or redistribution rights."
+    }
+  },
+  "employers": [
+    {
+      "company": "Abridge",
+      "source": "ashby",
+      "listing_prefix": "https://jobs.ashbyhq.com/abridge/",
+      "careers_url": "https://jobs.ashbyhq.com/abridge",
+      "employer_reference": "https://www.abridge.com/life-at-abridge",
+      "terms_reference": "https://www.abridge.com/terms",
+      "additional_references": [],
+      "identity_observation": "board_case_difference",
+      "observed_board": "https://jobs.ashbyhq.com/Abridge",
+      "identity_note": "Employer career page links to the Ashby board with capitalized Abridge; the catalog token is lowercase. Exact token equivalence is not established.",
+      "terms_note": "Terms index points to clinician and patient terms, not an independent job-board collection or redistribution grant."
+    },
+    {
+      "company": "Affirm",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/affirm/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/affirm",
+      "employer_reference": "https://www.affirm.com/careers/",
+      "terms_reference": "https://www.affirm.com/terms",
+      "additional_references": [],
+      "identity_observation": "provider_indicated",
+      "observed_board": null,
+      "identity_note": "Employer careers page identifies Greenhouse as a recruiting partner and mail provider; exact board link not established in retrieved page.",
+      "terms_note": "Terms index was inspected; no applicable third-party job collection or redistribution license established."
+    },
+    {
+      "company": "Airtable",
+      "source": "ashby",
+      "listing_prefix": "https://jobs.ashbyhq.com/airtable/",
+      "careers_url": "https://jobs.ashbyhq.com/airtable",
+      "employer_reference": "https://www.airtable.com/careers",
+      "terms_reference": "https://www.airtable.com/company/tos",
+      "additional_references": [
+        "https://community.airtable.com/jobs-board-16/airtable-is-hiring-a-people-systems-engineer-airtable-specialist-47279"
+      ],
+      "identity_observation": "alternate_provider_observed",
+      "observed_board": "https://job-boards.greenhouse.io/airtable",
+      "identity_note": "Career page rendered only an iframe in retrieval. An employee-tagged post on the official community links to Greenhouse rather than the catalog Ashby board; the linked posting redirected to the Greenhouse board. Confirm current ATS with employer before any catalog correction.",
+      "terms_note": "Product/service terms do not establish independent job-board collection and republication permission."
+    },
+    {
+      "company": "Asana",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/asana/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/asana",
+      "employer_reference": "https://asana.com/jobs/all",
+      "terms_reference": "https://asana.com/terms/terms-of-service",
+      "additional_references": [],
+      "identity_observation": "exact_board_unconfirmed",
+      "observed_board": null,
+      "identity_note": "Employer lists positions on its own site; the exact catalog Greenhouse path was not established in the retrieved evidence.",
+      "terms_note": "Sections 5 and 6 limit website/service use to internal purposes and supported interfaces; do not treat these terms as a third-party publication grant."
+    },
+    {
+      "company": "Box",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/box/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/box",
+      "employer_reference": "https://careers.box.com/en/jobs/",
+      "terms_reference": "https://www.box.com/legal/termsofservice/",
+      "additional_references": [],
+      "identity_observation": "exact_board_unconfirmed",
+      "observed_board": null,
+      "identity_note": "Employer job directory is on careers.box.com and credits Happydance for the careers website. Exact Greenhouse board link not established.",
+      "terms_note": "Product/service terms are linked from the career site; no explicit independent job collection or redistribution grant established."
+    },
+    {
+      "company": "Braze",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/braze/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/braze",
+      "employer_reference": "https://www.braze.com/company/careers",
+      "terms_reference": "https://www.braze.com/company/legal",
+      "additional_references": [],
+      "identity_observation": "exact_board_unconfirmed",
+      "observed_board": null,
+      "identity_note": "Employer career page includes a current openings section; exact catalog Greenhouse path was not established in retrieved evidence.",
+      "terms_note": "Legal index lists customer, subscription and partner documents; no applicable third-party job collection or redistribution permission established."
+    },
+    {
+      "company": "Brex",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/brex/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/brex",
+      "employer_reference": "https://www.brex.com/careers",
+      "terms_reference": "https://www.brex.com/legal/user-terms",
+      "additional_references": [],
+      "identity_observation": "exact_board_unconfirmed",
+      "observed_board": null,
+      "identity_note": "Employer career page has open-role links on its own site; exact catalog Greenhouse path was not established.",
+      "terms_note": "User terms grant limited service access; no independent job collection or republication permission established."
+    },
+    {
+      "company": "Carvana",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/carvana/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/carvana",
+      "employer_reference": "https://www.carvana.com/careers",
+      "terms_reference": "https://www.carvana.com/terms-of-use",
+      "additional_references": [
+        "https://www.carvana.com/careers/apply?gh_jid=8180602",
+        "https://www.carvana.com/text-message-terms-and-conditions"
+      ],
+      "identity_observation": "provider_indicated",
+      "observed_board": null,
+      "identity_note": "Employer has its own careers page; an employer-hosted application URL uses gh_jid, suggesting integration, not proof of the exact Greenhouse board.",
+      "terms_note": "Terms page rendered only a user agreement heading in retrieval; applicable scope could not be assessed. Obtain written permission."
+    },
+    {
+      "company": "Chime",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/chime/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/chime",
+      "employer_reference": "https://careers.chime.com/",
+      "terms_reference": "https://www.chime.com/policies/",
+      "additional_references": [],
+      "identity_observation": "exact_board_unconfirmed",
+      "observed_board": null,
+      "identity_note": "Employer careers site lists roles; exact catalog Greenhouse board link was not established.",
+      "terms_note": "Policies index includes applicant privacy and intellectual property material; no applicable independent job collection or republication grant established."
+    },
+    {
+      "company": "Cloudflare",
+      "source": "greenhouse",
+      "listing_prefix": "https://job-boards.greenhouse.io/cloudflare/jobs/",
+      "careers_url": "https://job-boards.greenhouse.io/cloudflare",
+      "employer_reference": "https://www.cloudflare.com/careers/jobs/",
+      "terms_reference": "https://www.cloudflare.com/website-terms/",
+      "additional_references": [],
+      "identity_observation": "board_redirect_observed",
+      "observed_board": "https://boards.greenhouse.io/cloudflare",
+      "identity_note": "Employer opens legacy Greenhouse URL, which redirected to employer careers page in retrieval; catalog uses job-boards.greenhouse.io. Confirm exact native board and direct listing URLs.",
+      "terms_note": "Website terms include an AI-bot-specific restriction; it is not a grant to collect or republish job data. Confirm scope independently."
+    }
+  ]
+}
