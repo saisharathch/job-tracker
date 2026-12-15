@@ -854,3 +854,88 @@ The workflow is manual, main-only, read-only, requires no additional
 secrets or paid services, and retains aggregate JSON for seven days.
 Existing hosting, authentication, private tracker, and production approval
 gates are unchanged.
+
+### Phase 95 — First employer onboarding: research and permission handoff
+
+The operator-only research snapshot in
+[`docs/public-employer-research.json`](docs/public-employer-research.json)
+records official employer career pages, terms/policy references, provider
+documentation, observed board discrepancies, and the limits of the evidence.
+It is not an allowlist and is deliberately separate from the Phase 94 pilot
+attestations. It grants no collection or redistribution permission. No
+permission was obtained, no employer was contacted, and no live collection was
+performed as part of this research.
+
+On December 15, 2026, research covered all ten existing candidates. The
+highest-priority discrepancies for identity reconciliation are:
+
+- **Airtable:** an employee-tagged post on its official community links to a
+  Greenhouse posting; the pilot currently names Ashby. Confirm its current
+  official board and exact listing path before changing the catalog.
+- **Abridge:** the employer links to the Ashby board with uppercase A;
+  the catalog uses lowercase. Do not assume exact token equivalence.
+- **Cloudflare:** an employer-linked legacy Greenhouse URL redirected to its
+  own careers site during research. Confirm the precise configured board.
+- For the other seven candidates, employer career pages were found, but the
+  exact native board and permission scope remain unestablished.
+
+The Greenhouse and Ashby API documentation describes integrations for an
+organization's own careers site. Public access and technical documentation
+alone do not establish that our independent service may systematically collect
+or redistribute employer postings. The reviewed employer terms and policy
+pages do not establish an applicable permission grant; some are product terms,
+policy indexes, or dynamically rendered and incomplete. This is a conservative
+operational assessment, not a legal conclusion that collection is forbidden.
+
+**Next steps for an operator**
+
+1. Run the existing **Public employer verification pilot** in Actions with
+   `live_collection=false`, batch 1 and batch 2. The new offline summary
+   shows research observations beside actual Phase 94 review status.
+   Research dates older than 90 days are flagged for refresh; this is
+   separate from permission review expiry.
+2. Confirm source identity through an employer-controlled page linking to
+   the exact native board, or obtain confirmation from the authorized
+   recruiting/partnership team. Resolve any catalog drift by separate PR;
+   do not silently rewrite the private tracker or allowlist.
+3. Use an official employer contact or partnerships route to request
+   permission. Send only after reviewing and customizing the following
+   template. No messages are sent automatically.
+
+   > Subject: Permission inquiry — independent Job Tracker career listings
+   >
+   > Hello recruiting/partnerships team,
+   >
+   > I operate Public Job Tracker, an independent job discovery website.
+   > I would like to confirm your official recruitment board and ask whether
+   > your organization permits (1) a small, read-only, aggregate quality
+   > check using the official job-board API and (2) ongoing collection and
+   > redistribution of selected job metadata, namely title, employer,
+   > location, employment type, original posting date and official apply link.
+   > We would direct applicants to your official website, remove closed
+   > postings promptly, avoid copying descriptions and collect no applicant
+   > information. Please clarify approved board/API paths, allowed fields,
+   > frequency, attribution, retention, commercial-use restrictions and
+   > revocation or renewal requirements. If a separate provider agreement
+   > or partner program is required, please let us know.
+   >
+   > Thank you.
+
+4. Review collection and redistribution separately, including provider
+   requirements. Do not infer permission from a reply that only confirms
+   a board identity. Store private correspondence outside the public repo;
+   use only the non-sensitive reference identifiers allowed by the existing
+   schema. Record current identity and collection attestations under
+   Phase 94 only when evidence really supports them. Use the existing
+   redistribution approval proposal and production gates independently.
+5. Only run a live collection after genuine supported attestations; verify
+   complete collection and original dates separately before publishing.
+   Future commercialization requires reviewing whether any permission
+   includes that use. No fees, new services, or credentials introduced.
+
+Offline research report:
+
+```sh
+python -m scripts.public_employer_research --batch 1
+python -m scripts.public_employer_research --batch 2
+```
