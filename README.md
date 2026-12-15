@@ -771,3 +771,86 @@ npm install --no-audit --no-fund
 npm exec firebase -- emulators:exec --only firestore --project demo-public-workspace "npm test"
 ```
 This requires Java and the emulator download. CI runs the rules tests.
+
+### Phase 94 — Public employer verification pilot (operator only)
+
+Start with ten deterministic **review candidates**, not approved employers:
+batch 1: Abridge, Affirm, Airtable, Asana, Box; batch 2: Braze, Brex,
+Carvana, Chime, Cloudflare. This selection reuses the existing onboarding
+queue and two native adapters (Greenhouse and Ashby). It is not a ranking
+of hiring availability or sponsorship likelihood.
+
+1. After merging, open **Actions → Public employer verification pilot → Run
+   workflow**, select `main`, batch 1 (then batch 2), and leave
+   `live_collection` off. Inspect the summary and download the aggregate
+   JSON artifact. The launch ledger has no attestations, so both batches
+   should show zero eligible and zero verified publication-ready employers.
+2. Review each candidate independently. Confirm that an employer-controlled
+   page links to the exact candidate ATS board; record the public employer
+   reference and review dates. Separately confirm that employer/provider
+   terms or explicit permission actually cover automated collection for this
+   bounded aggregate dry run. An accessible ATS, robots allowance, or an
+   API response alone is not permission. If either review is inconclusive,
+   leave it null. Do not use the private tracker credentials or registry.
+3. Submit a reviewed PR updating only the relevant entries in
+   `website/public-source-pilot.json`. Each entry copies the exact four
+   candidate identity fields from the existing onboarding proposal and
+   adds two independent reviews. For example, the intentionally incomplete
+   structure for Abridge is:
+
+   ```json
+   {
+     "company": "Abridge",
+     "source": "ashby",
+     "listing_prefix": "https://jobs.ashbyhq.com/abridge/",
+     "careers_url": "https://jobs.ashbyhq.com/abridge",
+     "identity_review": null,
+     "collection_review": null
+   }
+   ```
+
+   A completed `identity_review` has `reference` (independent public
+   employer URL, not the candidate ATS URL), `reviewed_on`, `review_by`.
+   A completed `collection_review` has `scope` exactly
+   `aggregate_dry_run_collection`, `basis` (`published_terms` or
+   `employer_permission`), `reference`, `reviewed_on`, `review_by`.
+   Use ISO dates, renew within 365 days (or sooner if terms require), and
+   keep both current. Use a public terms URL or a non-sensitive internal
+   reference identifier for explicit permission; never commit correspondence,
+   personal information, tokens, signed URLs or private documents. A
+   structurally valid record is an operator attestation, not verification
+   that the cited evidence is genuine or sufficient. Review and approve the
+   evidence PR independently. Remove or expire evidence promptly if revoked.
+4. Only once the evidence is reviewed and merged, optionally run
+   `live_collection=true` for that batch. Even then, only candidates with
+   both current recorded reviews and no known production identity conflict
+   can make requests. The manual run is capped at 5 boards, 7 total GET
+   requests (including robots), 2-second spacing, 2 MiB decoded board
+   response, 128 KB robots response, and 50 sampled rows per board. No
+   redirects, retry loops, individual posting fetches, authentication or
+   persisted raw responses. It stops/defer hosts on access/rate limits and
+   cannot confirm complete discovery. The workflow times out after five
+   minutes; run only when necessary. Counts are aggregate diagnostics, not
+   verified active jobs. Ashby publication dates are not treated as proof
+   of original posting dates; Greenhouse update times are not used.
+5. Publication is a separate decision: establish explicit redistribution
+   rights under the existing `public-board-sources.json` approval review;
+   confirm the exact enabled native registry and recent complete discovery
+   audit; then use the existing export gates (active rows, native links,
+   freshness, and other validation). This pilot does not inspect the private
+   registry or audit, modify the allowlist, deploy, or publish jobs. It
+   reports zero independently verified publication readiness even if a
+   sample looks good. Do not infer visa sponsorship from the company or
+   source, and do not claim any vacancy is verified based on this report.
+
+Local offline command (choose a new output file; no extra dependencies):
+
+```sh
+python -m scripts.public_employer_pilot --batch 1 --report /tmp/public-employer-pilot.json
+python -m unittest discover -s tests -p 'test_public*.py'
+```
+
+The workflow is manual, main-only, read-only, requires no additional
+secrets or paid services, and retains aggregate JSON for seven days.
+Existing hosting, authentication, private tracker, and production approval
+gates are unchanged.
