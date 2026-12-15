@@ -1,0 +1,49 @@
+name: Public employer verification pilot
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Five-employer pilot batch (1 or 2 at launch)
+        type: choice
+        options: ['1', '2']
+        default: '1'
+      live_collection:
+        description: Explicitly opt into bounded collection for candidates with current recorded evidence
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: public-employer-verification-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install HTTP client for explicit live mode
+        if: inputs.live_collection == true
+        run: python -m pip install 'requests>=2.31,<3'
+      - name: Evaluate recorded evidence and dry-run readiness
+        env:
+          BATCH: ${{ inputs.batch }}
+          LIVE: ${{ inputs.live_collection }}
+        run: |
+          set -euo pipefail
+          args=(--batch "$BATCH" --report "$RUNNER_TEMP/public-employer-pilot.json")
+          if [[ "$LIVE" == "true" ]]; then args+=(--live); fi
+          python -m scripts.public_employer_pilot "${args[@]}"
+      - name: Download aggregate readiness report
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-employer-pilot
+          path: ${{ runner.temp }}/public-employer-pilot.json
+          retention-days: 7
+          if-no-files-found: error
