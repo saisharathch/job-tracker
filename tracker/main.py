@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from . import aggregators, config, custom, filters, matcher, sheet, chewy, enrich
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from .board_integrity import complete_board
+from .collection_outcome import source_hold, finish_collection
 from . import posting_dates
 from .compensation import employment_type
 from .listing_urls import walmart_verified
@@ -135,6 +136,8 @@ def fetch_company(c):
             raise ValueError("no careers_url")
         html = custom._fetch_text(c["careers_url"])
         c["ats_type"], c["board_token"] = custom.detect_embedded(html)   # page just embeds an ATS?
+    if hold := source_hold(c["company"], c["ats_type"], c["board_token"]):
+        raise ValueError(hold)
     if c["ats_type"] in ADAPTERS:
         jobs = fetch_jobs(c["ats_type"], c["board_token"], c["company"])
     else:
@@ -147,7 +150,7 @@ def fetch_company(c):
     return jobs
 
 
-def run(only="all"):
+def run(only="all", *, defer_partial=False):
     started = time.monotonic()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
@@ -204,8 +207,11 @@ def run(only="all"):
             for name, fetched in validated.items():
                 all_jobs += fetched
                 fetched_ok.add(name)
-                if name not in workday_validated and complete_board(fetched):
-                    complete.add(name)
+                if name not in workday_validated:
+                    if complete_board(fetched):
+                        complete.add(name)
+                    else:
+                        errors.append(f"{name}: Reused board completeness unconfirmed")
             for fut, c in futures.items():
                 try:
                     fetched = fut.result()
@@ -214,7 +220,12 @@ def run(only="all"):
                     if c['ats_type'] in ('greenhouse', 'ashby', 'lever') and complete_board(fetched):
                         complete.add(c['company'])
                     if getattr(fetched, "issues", None):
+                        # Preserve usable rows, but flag incomplete native responses.
+                        # Do not log raw provider content or mark closure complete.
+                        errors.append(f"{c['company']}: Partial ATS response; coverage unconfirmed")
                         print(f"Partial ATS board: {c['company']}; integrity={fetched.issues}; closure deferred", flush=True)
+                    elif c["ats_type"] in ("greenhouse", "ashby", "lever") and c["company"] not in complete:
+                        errors.append(f"{c['company']}: Native board completeness unconfirmed")
                 except Exception as e:
                     errors.append(f"{c['company']}: {e}")
         for c in companies:                      # write discovered ATS info back (main thread)
@@ -269,14 +280,16 @@ def run(only="all"):
             ):
                 out.write(f"| {label} | {count} |\n")
             out.write("\nCounts describe this stage, not complete employer coverage.\n")
-    if errors or not fetched_ok:
-        raise RuntimeError("Company fetch failed or no enabled company row; check Run log")
+    # Never authorize a mirror after an exception in any write/audit stage.
+    # Count real observed rows, not synthetic indexed placeholders.
+    finish_collection(errors, {j.company for j in all_jobs}, complete, defer_partial=defer_partial)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", help="ats:token, e.g. greenhouse:stripe (no Google Sheets needed)")
     ap.add_argument("--only", choices=["all", "ats", "aggregators"], default="ats")
+    ap.add_argument("--defer-partial-failure", action="store_true", help="Workflow only: require final failure reporting after a recorded partial checkpoint")
     args = ap.parse_args()
-    preview(args.preview) if args.preview else run(args.only)
+    preview(args.preview) if args.preview else run(args.only, defer_partial=args.defer_partial_failure)
 

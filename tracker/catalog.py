@@ -59,6 +59,7 @@ def publish(sh):
 def validate_candidates(sh, limit=10):
     """Probe candidate board endpoints, never enable a guessed employer automatically."""
     from .adapters import _get_json
+    from .collection_outcome import source_hold
     ws = sh.worksheet("Company catalog")
     records = ws.get_all_values()[1:]
     checks = 0
@@ -71,6 +72,9 @@ def validate_candidates(sh, limit=10):
             continue
         name, url, ats, token = row[:4]
         if not token or ats not in BASE:
+            continue
+        if hold := source_hold(name, ats, token):
+            updates.append({"range": f"F{i}", "values": [[hold]]})
             continue
         checks += 1
         try:

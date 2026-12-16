@@ -21,7 +21,7 @@ def test_collection_trigger_and_secret_permissions():
 
 def test_all_live_secret_steps_require_preflight_and_browser():
     # Steps have a fixed six-space YAML indentation. Restrict inspection to
-    # the run job; the reusable mirror job is gated by its successful dependency.
+    # the run job; the reusable mirror job requires the explicit validated checkpoint.
     run_job, mirror = WORKFLOW.split("\n  mirror:", 1)
     steps = re.split(r"(?m)^      - (?:name:|uses:|run:)", run_job)[1:]
     preflight = next(i for i, step in enumerate(steps) if "id: collector_preflight" in step)
@@ -50,4 +50,16 @@ def test_all_live_secret_steps_require_preflight_and_browser():
         assert " || " not in expression.split("&& (", 1)[0], step
     assert live >= 10
     assert "needs: run" in mirror
-    assert "success() && github.ref == 'refs/heads/main'" in mirror
+    mirror, public = mirror.split("\n  public_board:", 1)
+    assert "needs.run.outputs.mirror_ready == 'true'" in mirror
+    assert "!cancelled()" in mirror
+    assert "needs.run.result == 'success' || needs.run.result == 'failure'" in mirror
+    assert "github.ref == 'refs/heads/main'" in mirror
+    assert "success()" in public
+    assert "needs.run.outputs.mirror_ready == 'true'" in public
+    assert "vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true'" in public
+    assert "--defer-partial-failure" in run_job
+    assert "id: mirror_checkpoint" in run_job
+    final = run_job.split("- name: Preserve collector failure status", 1)[1]
+    assert "steps.collector.outputs.snapshot_state != 'complete'" in final
+    assert "exit 1" in final

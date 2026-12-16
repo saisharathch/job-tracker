@@ -20,6 +20,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      mirror_ready: ${{ steps.mirror_checkpoint.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +36,11 @@ jobs:
         id: browser_setup
         run: python -m playwright install --with-deps chromium
       # Default success() also requires both preflight and browser setup.
-      - run: python -m tracker.main --only ats
+      - name: Collect ATS and custom company jobs
+        id: collector
+        # Only a fully recorded partial outcome can defer its failure.
+        # Unexpected failures still exit nonzero at this step.
+        run: python -m tracker.main --only ats --defer-partial-failure
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
@@ -104,7 +110,7 @@ jobs:
           RESUME_YEARS: ${{ secrets.RESUME_YEARS }}
           RESUME_ROLES: ${{ secrets.RESUME_ROLES }}
       - name: Generate job description insights
-        if: ${{ success() }}
+        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
         run: python -m tracker.job_insights
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -117,25 +123,48 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
       - name: Check generated discovery reports
-        if: ${{ success() }}
+        id: report_quality
+        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
         run: python -m tracker.collection_checks
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
       - name: Audit employer listing link health
-        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
+        if: ${{ success() && !cancelled() && steps.collector.outcome == 'success' && steps.collector.outputs.snapshot_state == 'complete' && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *') }}
         run: python -m tracker.link_health
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
+      - name: Authorize validated private snapshot mirror
+        id: mirror_checkpoint
+        # No arbitrary failure can authorize a sync. All executed downstream
+        # steps must have succeeded, including generated report validation.
+        if: >-
+          ${{ success() && steps.report_quality.outcome == 'success' &&
+          steps.collector.outcome == 'success' &&
+          (steps.collector.outputs.snapshot_state == 'complete' ||
+           steps.collector.outputs.snapshot_state == 'partial') }}
+        run: echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Preserve collector failure status
+        if: ${{ !cancelled() && (steps.collector.outcome != 'success' || steps.collector.outputs.snapshot_state != 'complete') }}
+        env:
+          SNAPSHOT_STATE: ${{ steps.collector.outputs.snapshot_state }}
+        run: |
+          if [[ "$SNAPSHOT_STATE" == "partial" ]]; then
+            echo "::error::Collection degraded; validated private snapshot may sync, but source coverage is incomplete."
+          else
+            echo "::error::Collection did not establish a valid snapshot."
+          fi
+          exit 1
+
   mirror:
-    # Invoke directly as a dependent job instead of relying on delivery of a
-    # secondary workflow_run event. Failed/partial collection never publishes
-    # a new supposedly complete database generation.
+    # This is a transactionally validated copy of Sheets, not a claim of
+    # complete ATS coverage. Only the explicit final checkpoint permits
+    # recovery from a known, fully recorded partial collector outcome.
     needs: run
-    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.run.outputs.mirror_ready == 'true' && (needs.run.result == 'success' || needs.run.result == 'failure') && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/database-sync.yml
     secrets:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -144,7 +173,7 @@ jobs:
 
   public_board:
     needs: run
-    if: ${{ success() && github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
+    if: ${{ success() && needs.run.outputs.mirror_ready == 'true' && github.ref == 'refs/heads/main' && vars.PUBLIC_BOARD_ENABLED == 'true' && vars.PUBLIC_BOARD_LISTINGS_ENABLED == 'true' }}
     uses: ./.github/workflows/public-board-publish.yml
     secrets:
       SHEET_ID: ${{ secrets.SHEET_ID }}

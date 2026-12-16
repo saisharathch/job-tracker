@@ -21,11 +21,13 @@ class BatchTests(unittest.TestCase):
             if name=="StockX": raise RuntimeError("network")
             return [SimpleNamespace(id="1",title="Engineer",url="https://example.com",description="" if name=="Faire" else "Full JD")]
         result=onboard(ws,fetch,[])
-        self.assertEqual(len(result),8)
-        self.assertEqual(len(ws.rows),8)
+        self.assertEqual(len(result),7)
+        self.assertEqual(len(ws.rows),7)
+        # Upgrade is held for source migration, even if the old adapter succeeds.
+        self.assertNotIn("Upgrade",result)
         self.assertNotIn("StockX",result)
         self.assertNotIn("Faire",result)
         existing=[{"company":r[0],"ats_type":r[2],"board_token":r[3]} for r in ws.rows]
-        self.assertEqual(len(pending_rows(existing)),2)
+        self.assertEqual(len(pending_rows(existing)),3)
 
 if __name__ == "__main__": unittest.main()
