@@ -50,7 +50,10 @@ def private_gate():
 
 
 def recent_mirror(run, token, now):
-    if run.get("conclusion") != "success":
+    # A known partial collection may fail overall while its independent
+    # private mirror commits successfully. Require actual successful import
+    # step evidence, not parent workflow success or fresh timestamps alone.
+    if run.get("status") != "completed" or run.get("conclusion") not in ("success", "failure"):
         return False
     try:
         stamp = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))

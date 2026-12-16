@@ -1,5 +1,6 @@
 """Explicit, one-time batch 1 onboarding. Never overwrite existing company rows."""
 from .board_integrity import complete_board
+from .collection_outcome import source_hold
 
 BATCH = [
     ("DoorDash", "doordashusa"), ("StockX", "stockx"), ("Faire", "faire"),
@@ -18,6 +19,9 @@ def onboard(ws, fetch, existing):
     """
     ready, jobs = [], {}
     for name, token in pending_rows(existing):
+        if hold := source_hold(name, "greenhouse", token):
+            print(f"Batch 1: {name} not enabled ({hold})")
+            continue
         try:
             found = fetch("greenhouse", token, name)
             if not complete_board(found) or not all(j.id and j.title and j.url for j in found):

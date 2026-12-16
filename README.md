@@ -939,3 +939,67 @@ Offline research report:
 python -m scripts.public_employer_research --batch 1
 python -m scripts.public_employer_research --batch 2
 ```
+
+### Phase 96 — Collector failure isolation and private mirror recovery
+
+On December 16, 2026, the scheduled collection runs
+[49755441940](https://github.com/saisharathch/job-tracker/actions/runs/49755441940)
+and [49764391355](https://github.com/saisharathch/job-tracker/actions/runs/49764391355)
+recorded an empty Upgrade response and successfully wrote other employers'
+observations before failing. The dependent mirror was skipped, and a separate
+[production health run](https://github.com/saisharathch/job-tracker/actions/runs/49741173158)
+reported no successful mirror import within eight hours.
+
+Upgrade's [official careers page](https://www.upgrade.com/careers/) now links to
+[its Ashby board](https://jobs.ashbyhq.com/upgrade). The existing legacy
+Greenhouse token is therefore held for source reconciliation. This is evidence
+of a possible provider migration, not a live API validation or proof that all
+old jobs closed. The collector reports the held source as an error; the
+onboarding and candidate probe do not retry the legacy identity automatically.
+No source is disabled, no registry or posting keys are rewritten, and no
+public collection or redistribution permission is inferred.
+
+Before a separate, reviewed Upgrade registry migration, validate the proposed
+Ashby token and actual production adapter against the employer-controlled link
+and applicable collection terms. Reconcile retained Greenhouse requisitions,
+application tracking, and posting dates using evidence; never map jobs on
+title alone or use a provider change to mark old vacancies closed. Do not
+simply change the `Companies` row: the source/token is part of the job key
+and old-job absence is not evidence of closure.
+
+The ATS workflow now records a small fixed snapshot state only after
+all collector writes, discovery audit, checkpoints, and run log complete:
+
+| State | Private mirror | Workflow status | Public listing export |
+| --- | --- | --- | --- |
+| Complete (observations, no source errors) | Eligible after downstream checks | Normal | Existing gates only |
+| Partial (source errors plus real observations from a complete board) | Eligible after downstream checks | Failed (explicit degraded status) | Blocked |
+| Unknown, empty, all failed, write failure, or downstream validation failed | Not eligible | Failed | Blocked |
+
+A collector failure is deferred at the step level only to evaluate the
+explicit checkpoint and downstream validations, and then re-raised through
+the final workflow failure step. A partial checkpoint authorizes only the
+existing transactional private Sheets mirror if all executed downstream
+steps and report checks pass. No credential, database schema, storage limit,
+or snapshot validation change is introduced. Existing last-seen and closure
+rules remain authoritative; mirror import time is not vacancy freshness.
+Partial native ATS integrity issues are recorded as source errors. No
+additional network retry loops or scheduled jobs are added.
+
+Production health now distinguishes a failed collection run from a successful
+mirror import inside it. It still fails the collection health check and only
+counts actual recent successful import step evidence; skipped, failed,
+cancelled, or stale imports cannot establish freshness.
+
+After merging, inspect the next **Company boards (ATS + custom pages)** run.
+If Upgrade remains held, expect an explicit collection failure, successful
+private mirror only if all validation passes and the database is configured,
+and skipped public publication. Inspect the mirror's **Import and validate
+Sheets snapshots** step and Production health summary. Do not treat the
+collector as healthy until the real source issue is resolved. For unexpected
+write/validation failure, the private mirror remains blocked. The separate
+manual shadow sync is unchanged.
+
+The encrypted backup failure is unrelated: configure the existing
+`BACKUP_ENCRYPTION_KEY` securely according to the backup instructions above.
+This phase neither modifies secrets nor claims a backup was created.
