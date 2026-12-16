@@ -150,7 +150,7 @@ def fetch_company(c):
     return jobs
 
 
-def run(only="all"):
+def run(only="all", *, defer_partial=False):
     started = time.monotonic()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     sh = sheet.connect()
@@ -282,13 +282,14 @@ def run(only="all"):
             out.write("\nCounts describe this stage, not complete employer coverage.\n")
     # Never authorize a mirror after an exception in any write/audit stage.
     # Count real observed rows, not synthetic indexed placeholders.
-    finish_collection(errors, {j.company for j in all_jobs}, complete)
+    finish_collection(errors, {j.company for j in all_jobs}, complete, defer_partial=defer_partial)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", help="ats:token, e.g. greenhouse:stripe (no Google Sheets needed)")
     ap.add_argument("--only", choices=["all", "ats", "aggregators"], default="ats")
+    ap.add_argument("--defer-partial-failure", action="store_true", help="Workflow only: require final failure reporting after a recorded partial checkpoint")
     args = ap.parse_args()
-    preview(args.preview) if args.preview else run(args.only)
+    preview(args.preview) if args.preview else run(args.only, defer_partial=args.defer_partial_failure)
 

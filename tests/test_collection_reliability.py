@@ -54,12 +54,20 @@ class CollectionReliabilityTests(unittest.TestCase):
                     finish_collection(["Upgrade: withheld"], {"Healthy"}, {"Healthy"})
                 self.assertEqual(output.read_text(), "snapshot_state=partial\n")
                 output.unlink()
+                self.assertEqual(finish_collection(["Upgrade: withheld"], {"Healthy"}, {"Healthy"}, defer_partial=True), "partial")
+                self.assertEqual(output.read_text(), "snapshot_state=partial\n")
+                output.unlink()
                 with self.assertRaises(RuntimeError):
-                    finish_collection(["No usable responses"], set(), set())
+                    finish_collection(["No usable responses"], set(), set(), defer_partial=True)
                 self.assertFalse(output.exists())
                 with self.assertRaises(RuntimeError):
                     finish_collection(["Partial only"], {"Partial"}, set())
                 self.assertFalse(output.exists())
+
+    def test_partial_deferral_requires_workflow_output(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                finish_collection(["source failed"], {"Healthy"}, {"Healthy"}, defer_partial=True)
 
     def test_failed_company_not_closed_or_freshened(self):
         old = {"job_key": "greenhouse:upgrade:123", "company": "Upgrade",
@@ -84,7 +92,7 @@ class CollectionReliabilityTests(unittest.TestCase):
     def test_checkpoint_after_writes_and_bad_source_never_fetched(self):
         main = (ROOT / "tracker/main.py").read_text()
         run = main.split("def run(", 1)[1]
-        checkpoint = run.index("finish_collection(errors, {j.company for j in all_jobs}, complete)")
+        checkpoint = run.index("finish_collection(errors, {j.company for j in all_jobs}, complete, defer_partial=defer_partial)")
         for write in ("sheet.update_company_tabs(", "publish_collection(sh", "capture(sh",
                       "walmart_incremental.save(", "log_ws.append_row("):
             self.assertLess(run.index(write), checkpoint)
@@ -97,7 +105,10 @@ class CollectionReliabilityTests(unittest.TestCase):
         checkpoint = workflow.split("id: mirror_checkpoint", 1)[1].split("- name: Preserve collector failure status", 1)[0]
         self.assertIn("success()", checkpoint)
         self.assertIn("steps.report_quality.outcome == 'success'", checkpoint)
-        self.assertIn("steps.collector.outcome == 'failure' && steps.collector.outputs.snapshot_state == 'partial'", checkpoint)
+        self.assertIn("steps.collector.outcome == 'success'", checkpoint)
+        self.assertIn("steps.collector.outputs.snapshot_state == 'partial'", checkpoint)
+        self.assertNotIn("continue-on-error:", workflow)
+        self.assertIn("--defer-partial-failure", workflow)
         final = workflow.split("- name: Preserve collector failure status", 1)[1].split("\n  mirror:", 1)[0]
         self.assertIn("steps.collector.outcome != 'success'", final)
         self.assertIn("exit 1", final)

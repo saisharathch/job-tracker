@@ -38,10 +38,9 @@ jobs:
       # Default success() also requires both preflight and browser setup.
       - name: Collect ATS and custom company jobs
         id: collector
-        # Defer the nonzero result until after validated private sync eligibility
-        # is established. The final reporting step restores the failure.
-        continue-on-error: true
-        run: python -m tracker.main --only ats
+        # Only a fully recorded partial outcome can defer its failure.
+        # Unexpected failures still exit nonzero at this step.
+        run: python -m tracker.main --only ats --defer-partial-failure
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
@@ -111,7 +110,7 @@ jobs:
           RESUME_YEARS: ${{ secrets.RESUME_YEARS }}
           RESUME_ROLES: ${{ secrets.RESUME_ROLES }}
       - name: Generate job description insights
-        if: ${{ success() && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
+        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
         run: python -m tracker.job_insights
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -125,7 +124,7 @@ jobs:
 
       - name: Check generated discovery reports
         id: report_quality
-        if: ${{ success() && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
+        if: ${{ success() && !cancelled() && steps.collector_preflight.outcome == 'success' && steps.browser_setup.outcome == 'success' && (steps.collector.outputs.snapshot_state == 'complete' || steps.collector.outputs.snapshot_state == 'partial') }}
         run: python -m tracker.collection_checks
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
@@ -144,8 +143,9 @@ jobs:
         # steps must have succeeded, including generated report validation.
         if: >-
           ${{ success() && steps.report_quality.outcome == 'success' &&
-          ((steps.collector.outcome == 'success' && steps.collector.outputs.snapshot_state == 'complete') ||
-           (steps.collector.outcome == 'failure' && steps.collector.outputs.snapshot_state == 'partial')) }}
+          steps.collector.outcome == 'success' &&
+          (steps.collector.outputs.snapshot_state == 'complete' ||
+           steps.collector.outputs.snapshot_state == 'partial') }}
         run: echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Preserve collector failure status
         if: ${{ !cancelled() && (steps.collector.outcome != 'success' || steps.collector.outputs.snapshot_state != 'complete') }}

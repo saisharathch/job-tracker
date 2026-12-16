@@ -33,17 +33,22 @@ def test_recent_mirror_must_have_successful_import():
 
 def test_latest_failure_cannot_be_hidden_by_older_success():
     with patch.object(checks, "read", side_effect=[
-        response({"workflow_runs": [run(2, "failure"), run(1, age=3)]}), response(jobs())]) as read:
+        response({"workflow_runs": [run(2, "failure"), run(1, age=3)]}),
+        response(jobs("skipped")), response(jobs())]) as read:
         assert checks.collector_status("fixture") == (False, True)
         assert "branch=main&status=completed" in read.call_args_list[0].args[0]
-        assert "/actions/runs/1/jobs" in read.call_args_list[1].args[0]
+        assert "/actions/runs/2/jobs" in read.call_args_list[1].args[0]
+        assert "/actions/runs/1/jobs" in read.call_args_list[2].args[0]
 
 
 def test_event_checks_exact_run_and_never_uses_previous_success():
-    with patch.object(checks, "read", return_value=response(run(2, "failure"))) as read:
+    with patch.object(checks, "read", side_effect=[response(run(2, "failure")), response(jobs("skipped"))]) as read:
         assert checks.collector_status("fixture", "2") == (False, False)
-        assert read.call_count == 1
-        assert read.call_args.args[0].endswith("/actions/runs/2")
+        assert read.call_count == 2
+        assert read.call_args_list[0].args[0].endswith("/actions/runs/2")
+        assert read.call_args_list[1].args[0].endswith("/actions/runs/2/jobs")
+    with patch.object(checks, "read", side_effect=[response(run(2, "failure")), response(jobs())]):
+        assert checks.collector_status("fixture", "2") == (False, True)
     with patch.object(checks, "read", side_effect=[response(run(2)), response(jobs())]):
         assert checks.collector_status("fixture", "2") == (True, True)
 

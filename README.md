@@ -976,9 +976,9 @@ all collector writes, discovery audit, checkpoints, and run log complete:
 | Partial (source errors plus real observations from a complete board) | Eligible after downstream checks | Failed (explicit degraded status) | Blocked |
 | Unknown, empty, all failed, write failure, or downstream validation failed | Not eligible | Failed | Blocked |
 
-A collector failure is deferred at the step level only to evaluate the
-explicit checkpoint and downstream validations, and then re-raised through
-the final workflow failure step. A partial checkpoint authorizes only the
+Only a recorded partial outcome can defer its nonzero result via the
+explicit workflow CLI flag. Unexpected collector failures exit nonzero
+immediately; the final workflow failure step reports the partial result. A partial checkpoint authorizes only the
 existing transactional private Sheets mirror if all executed downstream
 steps and report checks pass. No credential, database schema, storage limit,
 or snapshot validation change is introduced. Existing last-seen and closure

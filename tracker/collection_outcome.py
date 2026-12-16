@@ -26,18 +26,20 @@ def collection_state(errors, observed, complete):
     return "partial" if observed.intersection(complete) else "failed"
 
 
-def finish_collection(errors, observed, complete):
+def finish_collection(errors, observed, complete, *, defer_partial=False):
     """Call only after all Sheets writes, audit, checkpoints and log succeed.
 
-    Output the fixed marker to this GitHub step only. Any source errors still
-    exit nonzero; a missing marker cannot authorize the mirror.
+    Normal CLI runs fail on source errors. The workflow may explicitly defer
+    only a recorded partial outcome until its mandatory final failure step.
+    Unexpected failures and missing output paths cannot be deferred.
     """
     state = collection_state(errors, observed, complete)
-    if state != "failed" and (path := os.getenv("GITHUB_OUTPUT")):
+    path = os.getenv("GITHUB_OUTPUT")
+    if state != "failed" and path:
         with open(path, "a", encoding="utf-8") as output:
             output.write(f"snapshot_state={state}\n")
     print(f"Collection snapshot: {state}; complete observed boards: "
           f"{len(set(observed).intersection(complete))}; source errors: {len(errors)}", flush=True)
-    if state != "complete":
+    if state != "complete" and not (state == "partial" and defer_partial and path):
         raise RuntimeError("Collection degraded or no usable observations; check Run log")
     return state
