@@ -1029,3 +1029,26 @@ This phase neither modifies secrets nor claims a backup was created.
   Companies row for Upgrade, legacy Pending verification records, and the mirror.
   Expect a partial/red collection while Coursera remains unresolved; do not
   enable a guessed adapter or approve public publication to make checks green.
+
+
+### Phase 98 — Coursera replacement source recovery diagnostic (2026-12-25)
+
+Official search pages [jobs/search/careers](https://careers.coursera.com/jobs/search/careers)
+and [jobs/search](https://careers.coursera.com/jobs/search) currently displayed
+no results in the review, although previously indexed official detail pages
+exist. That is not proof that all old jobs closed or that current inventory is
+empty. A publicly documented complete collection feed and robots policy were not
+verified during this review.
+
+After merging, use **Actions → Coursera source recovery → Run workflow** on
+`main`. Keep `live=false` for offline tests, or set `live=true` for a bounded
+read-only diagnostic (one robots policy, two fixed search pages, at most four
+same-host detail pages, no redirects or credentials). It stops before collecting
+if robots policy cannot be verified or specifies a traffic limit. The summary
+counts candidate links and structured sample evidence; it does not report job
+descriptions, write Sheets/database rows, approve a source, or claim full inventory.
+An empty or inaccessible search is a reported failure, not a successful empty
+board. Even a successful sample needs complete-feed and permission review before
+collector migration. Phase 97's Coursera hold and all public approval gates remain.
+
+Offline: `python -m unittest discover -s tests -p test_coursera_source_probe.py -v`.
