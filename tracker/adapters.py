@@ -11,6 +11,7 @@ from urllib3.util.retry import Retry
 from .matcher import find_salary
 from .posting_dates import exact, indexed
 from .board_integrity import parse_board
+from .source_health import request_json, guard_batch
 
 _session = requests.Session()
 _session.headers["User-Agent"] = "job-tracker/1.0 (personal job search automation)"
@@ -71,9 +72,7 @@ def clean_html(raw: str) -> str:
 
 
 def _get_json(url, **params):
-    r = _session.get(url, params=params, timeout=30)
-    r.raise_for_status()
-    return r.json()
+    return request_json(_session, url, params)
 
 
 def _date(value) -> str:
@@ -100,7 +99,7 @@ def fetch_greenhouse(token, company):
                    find_salary(desc), exact(j.get("first_published")) or indexed([{"content": desc}]),
                    j.get("absolute_url", ""), desc, "remote" in loc.lower())
 
-    return parse_board(data["jobs"], parse, reported_total=total, issues=issues)
+    return guard_batch(parse_board(data["jobs"], parse, reported_total=total, issues=issues), "greenhouse", token)
 
 
 def fetch_ashby(token, company):
@@ -116,7 +115,7 @@ def fetch_ashby(token, company):
                    j.get("department", "") or "", comp, _date(j.get("publishedAt")),
                    j.get("jobUrl", ""), desc, bool(j.get("isRemote")) or "remote" in loc.lower(), j.get("employmentType"))
 
-    return parse_board(data["jobs"], parse, hidden=lambda j: j.get("isListed") is False)
+    return guard_batch(parse_board(data["jobs"], parse, hidden=lambda j: j.get("isListed") is False), "ashby", token)
 
 
 def fetch_lever(token, company):
@@ -136,7 +135,7 @@ def fetch_lever(token, company):
                    j.get("hostedUrl", ""), desc,
                    j.get("workplaceType") == "remote" or "remote" in loc.lower(), cat.get("commitment"))
 
-    return parse_board(data, parse)
+    return guard_batch(parse_board(data, parse), "lever", token)
 
 
 def fetch_smartrecruiters(token, company):
