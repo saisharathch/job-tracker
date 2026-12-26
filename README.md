@@ -1052,3 +1052,25 @@ board. Even a successful sample needs complete-feed and permission review before
 collector migration. Phase 97's Coursera hold and all public approval gates remain.
 
 Offline: `python -m unittest discover -s tests -p test_coursera_source_probe.py -v`.
+
+
+### Phase 99 — Native employer source drift alerts (2026-12-25)
+
+Native Greenhouse, Ashby and Lever API requests now refuse redirects rather
+than silently collecting from a changed endpoint under the old key namespace.
+Explicit ATS posting links identifying another board/provider are withheld;
+remaining valid observations form a partial board, not proof that absent jobs
+closed. A board consisting solely of conflicting records fails. Employer-hosted
+URLs are not interpreted as migration proof; legitimate cross-board aliases
+require manual reconciliation. Existing retries, non-native adapters, public
+source approvals and private snapshot/publication gates are unchanged.
+
+The collection workflow summary includes employer-specific source health alerts:
+board not found, access denied, rate limited, provider unavailable, registration
+conflict, source identity conflict and incomplete/unconfirmed collection.
+These are signals requiring review, not automatic employer migrations. Only
+sanitized employer labels and fixed diagnostic categories/actions are reported;
+no raw response bodies, redirect locations, listing data or tokens are added to
+the summary. No additional network requests or paid services are introduced.
+Review the failed source and official employer careers page before changing any
+configured board. The Coursera hold and its separate diagnostic remain unchanged.

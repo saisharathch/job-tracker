@@ -16,6 +16,7 @@ from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from .board_integrity import complete_board
 from .collection_outcome import source_hold, finish_collection
 from .source_migration import migrate, replacement, failure_message, migration_conflict
+from .source_health import classify, render_alerts, SourceDrift
 from . import posting_dates
 from .compensation import employment_type
 from .listing_urls import walmart_verified
@@ -140,7 +141,7 @@ def fetch_company(c):
     if replacement(c["company"], c["ats_type"], c["board_token"]):
         return migrate(c, fetch_jobs)
     if hold := source_hold(c["company"], c["ats_type"], c["board_token"]):
-        raise ValueError(hold)
+        raise SourceDrift(hold)
     if c["ats_type"] in ADAPTERS:
         jobs = fetch_jobs(c["ats_type"], c["board_token"], c["company"])
     else:
@@ -170,6 +171,7 @@ def run(only="all", *, defer_partial=False):
     validated.update(workday_validated)
     errors, fetched_ok, all_jobs = [], set(), []
     complete = set()
+    alerts = []
     checkpoint = None
     walmart_stats = None
 
@@ -197,6 +199,8 @@ def run(only="all", *, defer_partial=False):
                 print("Walmart incremental:", walmart_stats, "next query:", state["query"], "offset:", state["offset"], "pending:", len(state["queue"]), flush=True)
             except Exception as exc:
                 errors.append(f"Walmart collection: {exc}")
+                signal, action = classify(exc)
+                alerts.append(("Walmart", signal, action))
                 # Prevent generic fallback or closure after incomplete collection.
                 validated[walmart["company"]] = []
                 workday_validated[walmart["company"]] = []
@@ -210,6 +214,7 @@ def run(only="all", *, defer_partial=False):
         for c in companies:
             if c["row"] in blocked:
                 errors.append(f"{c['company']}: Replacement source conflicts with another registered row; manual review required")
+                alerts.append((c["company"], "Registration conflict", "Reconcile configured company rows manually"))
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated and c["row"] not in blocked}
             for name, fetched in validated.items():
@@ -220,6 +225,7 @@ def run(only="all", *, defer_partial=False):
                         complete.add(name)
                     else:
                         errors.append(f"{name}: Reused board completeness unconfirmed")
+                        alerts.append((name, "Incomplete board", "Check adapter evidence; defer closure"))
             for fut, c in futures.items():
                 try:
                     fetched = fut.result()
@@ -231,11 +237,18 @@ def run(only="all", *, defer_partial=False):
                         # Preserve usable rows, but flag incomplete native responses.
                         # Do not log raw provider content or mark closure complete.
                         errors.append(f"{c['company']}: Partial ATS response; coverage unconfirmed")
+                        if fetched.issues.get("source_identity_mismatch"):
+                            alerts.append((c["company"], "Source identity conflict", "Verify conflicting ATS board links; defer closure"))
+                        else:
+                            alerts.append((c["company"], "Incomplete board", "Inspect malformed or missing provider records"))
                         print(f"Partial ATS board: {c['company']}; integrity={fetched.issues}; closure deferred", flush=True)
                     elif c["ats_type"] in ("greenhouse", "ashby", "lever") and c["company"] not in complete:
                         errors.append(f"{c['company']}: Native board completeness unconfirmed")
+                        alerts.append((c["company"], "Incomplete board", "Inspect provider evidence; defer closure"))
                 except Exception as e:
                     errors.append(f"{c['company']}: {e if isinstance(e, ValueError) else failure_message(e)}")
+                    signal, action = classify(e)
+                    alerts.append((c["company"], signal, action))
         for c in companies:                      # write discovered ATS info back (main thread)
             if (c["company"] in fetched_ok and
                     (c["ats_type"] not in ("greenhouse","ashby","lever") or c["company"] in complete)
@@ -288,6 +301,7 @@ def run(only="all", *, defer_partial=False):
             ):
                 out.write(f"| {label} | {count} |\n")
             out.write("\nCounts describe this stage, not complete employer coverage.\n")
+            out.write("\n" + render_alerts(alerts))
     # Never authorize a mirror after an exception in any write/audit stage.
     # Count real observed rows, not synthetic indexed placeholders.
     finish_collection(errors, {j.company for j in all_jobs}, complete, defer_partial=defer_partial)
