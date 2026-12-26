@@ -97,13 +97,22 @@ POSITIVE_SPONSOR = re.compile(
     r"|\b(?:visa|immigration|employment visa|h-?1b)\s+sponsorship\s*[:–-]\s*(?:yes|available|provided|offered)\b", re.I)
 UNCERTAIN_SPONSOR = re.compile(
     r"\b(?:may|might|could|possibly|potentially|whether|if|subject to|case.by.case|not guaranteed|not necessarily|"
-    r"not always|not all|depending on|at our discretion|eligibility for)\b", re.I)
+    r"not always|not all|depending on|at our discretion|eligibility for|unless|except|only|"
+    r"eligible|eligibility|certain|select(?:ed)?|limited|some|where applicable|where permitted|"
+    r"when applicable|as applicable|on a discretionary basis|subject to approval|not guaranteed)\b", re.I)
 
 def sponsorship_status(text):
     if no_sponsorship(text):
         return "Not available"
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
-        if (POSITIVE_SPONSOR.search(sentence) and not UNCERTAIN_SPONSOR.search(sentence)
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", text or "")
+    # An immediately following qualification can narrow an otherwise positive
+    # statement. Do not use unrelated compensation/benefits eligibility.
+    for index, sentence in enumerate(sentences):
+        following = sentences[index + 1] if index + 1 < len(sentences) else ""
+        qualification = bool(UNCERTAIN_SPONSOR.search(following) and re.search(
+            r"\b(?:sponsorship|visa|immigration|h-?1b|work permit)\b|^\s*(?:this|it)\s+(?:is|may be|will be)\b",
+            following, re.I))
+        if (POSITIVE_SPONSOR.search(sentence) and not qualification and not UNCERTAIN_SPONSOR.search(sentence)
                 and not EVENT_NOISE.search(sentence) and not sentence.rstrip().endswith("?")
                 and not re.search(r"\b(?:not|never|no)\b",sentence,re.I)):
             return "Available (stated)"
