@@ -1,3 +1,4 @@
+import {matchesSponsorship,sponsorshipFilter} from "./sponsorship.ts";
 export const SKILLS = ["React","Angular","Vue","Next.js","Svelte","Redux","HTML/CSS","TypeScript",
   "JavaScript","Node.js","Express","NestJS","Python","Django","Flask","FastAPI","Java","Spring",
   "Kotlin","Go",".NET/C#","Ruby/Rails","PHP","Rust","SQL/DB","APIs"] as const;
@@ -72,8 +73,8 @@ export function salaryRange(value:string):{low:number;high:number;period:"year"|
   return {low,high,period:/^(hour|hr)$/i.test(match[3])?"hour":"year"};
 }
 export type Filters = {search: string; company: string; remote: boolean; type: string; salary: boolean; days: string; saved: boolean;
-  workplace?: string; minPay?: string; payPeriod?: string; sponsored?: boolean; level?: string; skill?: string};
-export const initialFilters:Filters={search:"",company:"",remote:false,type:"",salary:false,days:"",saved:false,workplace:"",minPay:"",payPeriod:"year",sponsored:false,level:"",skill:""};
+  workplace?: string; minPay?: string; payPeriod?: string; sponsored?: boolean; sponsorshipFilter?: string; level?: string; skill?: string};
+export const initialFilters:Filters={search:"",company:"",remote:false,type:"",salary:false,days:"",saved:false,workplace:"",minPay:"",payPeriod:"year",sponsored:false,sponsorshipFilter:"",level:"",skill:""};
 export function filterJobs(jobs: Job[], f: Filters, saved: Set<string>, now: number) {
   const terms = f.search.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return jobs.filter(j => {
@@ -83,7 +84,7 @@ export function filterJobs(jobs: Job[], f: Filters, saved: Set<string>, now: num
       (!f.remote || workplace(j)==="remote") && (!f.workplace || workplace(j)===f.workplace) &&
       (!f.type || j.employment_type === f.type) && (!f.salary || !!j.salary) &&
       (!f.minPay || !!pay && pay.period===(f.payPeriod||"year") && pay.high>=Number(f.minPay)) &&
-      (!f.sponsored || j.sponsorship==="stated") && (!f.level || j.level===f.level) &&
+      matchesSponsorship(j.sponsorship,f.sponsorshipFilter,f.sponsored) && (!f.level || j.level===f.level) &&
       (!f.skill || (j.skills??[]).includes(f.skill)) && (!f.saved || saved.has(j.id)) &&
       (!f.days || Math.floor(now / 86400000) - Math.floor(Date.parse(j.posted_date) / 86400000) < Number(f.days));
   });
@@ -115,7 +116,7 @@ export function readFilters(raw:unknown):Filters {
   return {...initialFilters, search:typeof f.search==="string"?f.search.slice(0,160):"",
     company:typeof f.company==="string"?f.company.slice(0,100):"", days:select(f.days,["","1","7","14"]),
     type:select(f.type,["",...TYPES]), workplace:select(f.workplace,["","remote","hybrid","onsite"]),
-    salary:f.salary===true, sponsored:f.sponsored===true, level:select(f.level,["",...LEVELS]),
+    salary:f.salary===true, sponsored:false, sponsorshipFilter:sponsorshipFilter(f.sponsorshipFilter,f.sponsored), level:select(f.level,["",...LEVELS]),
     skill:select(f.skill,["",...SKILLS]), payPeriod:select(f.payPeriod,["year","hour"],"year"),
     minPay:typeof f.minPay==="string"&&/^\d{1,7}$/.test(f.minPay)?f.minPay:""};
 }

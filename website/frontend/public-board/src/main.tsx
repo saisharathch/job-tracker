@@ -11,6 +11,7 @@ import type {PublicAuthConfig} from "./auth-config";
 import type {PublicIdentity} from "./auth-client";
 import {useWorkspace} from "./use-workspace";
 import type {Profile} from "./workspace-model";
+import {SPONSORSHIP_OPTIONS,sponsorshipFilter,sponsorshipLabel} from "./sponsorship";
 declare const __PUBLIC_CLOUD_ENABLED__:boolean;
 const Dashboard=__PUBLIC_CLOUD_ENABLED__?React.lazy(()=>import("./Dashboard")):null;
 declare const __PUBLIC_AUTH_CONFIG__: PublicAuthConfig|null;
@@ -156,7 +157,7 @@ function App() {
       <h3><button className="title-button" id={"job-title-"+j.id} onClick={()=>selectJob(j.id)}>{j.title}</button></h3>
       <a className="company" href={j.careers_url} target="_blank" rel="noopener noreferrer">{j.company} <ArrowUpRight size={13}/></a>
       <p className="location"><MapPin size={15}/><span>{compactLocation(j.location,j.remote)}</span></p>
-      <div className="tags">{workLabels[workplace(j)]&&<span>{workLabels[workplace(j)]}</span>}{j.employment_type&&<span>{typeLabel(j.employment_type)}</span>}{j.salary&&<span>{j.salary}</span>}{j.sponsorship==="stated"&&<span>Sponsorship stated</span>}</div>
+      <div className="tags">{workLabels[workplace(j)]&&<span>{workLabels[workplace(j)]}</span>}{j.employment_type&&<span>{typeLabel(j.employment_type)}</span>}{j.salary&&<span>{j.salary}</span>}<span>{sponsorshipLabel(j.sponsorship)}</span></div>
       {!!j.skills?.length&&<p className="skills">{j.skills.slice(0,6).join(" · ")}{j.skills.length>6?" · +"+(j.skills.length-6):""}</p>}
       {sort==="relevant"&&matchingTerms(j,terms).length>0&&<p className="skills">Title matches: {matchingTerms(j,terms).join(", ")}</p>}
       <p className="date"><time dateTime={j.posted_date} title={j.posted_date}>{posted(j.posted_date,now)}</time>{j.level?" · "+j.level:""}</p>
@@ -182,7 +183,7 @@ function App() {
       {selectedId&&<section className="detail" id="job-detail" tabIndex={-1} aria-label="Job details" aria-live="polite">
         <button className="icon-button close" aria-label="Close job details" onClick={closeJob}><X size={20}/></button>
         {selected?<><h2>{selected.title}</h2><a className="company" href={selected.careers_url} target="_blank" rel="noopener noreferrer">{selected.company}<ArrowUpRight size={14}/></a>
-          <p>{selected.location}</p><dl><dt>Date posted (UTC)</dt><dd>{selected.posted_date}</dd><dt>Employment type</dt><dd>{typeLabel(selected.employment_type)||"Not specified"}</dd><dt>Work arrangement</dt><dd>{workLabels[workplace(selected)]||"Not specified"}</dd><dt>Salary</dt><dd>{selected.salary||"Not specified"}</dd><dt>Visa sponsorship</dt><dd>{selected.sponsorship==="stated"?"Available (stated; confirm with employer)":selected.sponsorship==="unavailable"?"Not available (stated)":"Not specified"}</dd><dt>Seniority</dt><dd>{selected.level||"Not specified"}</dd><dt>Technologies mentioned</dt><dd>{selected.skills?.join(", ")||"Not specified"}</dd></dl>
+          <p>{selected.location}</p><dl><dt>Date posted (UTC)</dt><dd>{selected.posted_date}</dd><dt>Employment type</dt><dd>{typeLabel(selected.employment_type)||"Not specified"}</dd><dt>Work arrangement</dt><dd>{workLabels[workplace(selected)]||"Not specified"}</dd><dt>Salary</dt><dd>{selected.salary||"Not specified"}</dd><dt>Visa sponsorship</dt><dd>{sponsorshipLabel(selected.sponsorship,true)}</dd><dt>Seniority</dt><dd>{selected.level||"Not specified"}</dd><dt>Technologies mentioned</dt><dd>{selected.skills?.join(", ")||"Not specified"}</dd></dl>
           <p className="muted">Read the complete job description and confirm requirements on the employer site.</p>
           <div className="detail-actions"><a className="apply" href={selected.job_url} target="_blank" rel="noopener noreferrer" onClick={()=>markViewed(selected.id)}>Official listing <ArrowUpRight size={16}/></a><button className="secondary" disabled={cloudBlocked} onClick={()=>toggle(selected.id)}><Bookmark size={17}/>{saved.has(selected.id)?"Remove saved":"Save job"}</button><button className="secondary" onClick={()=>void share(selected.id)}><Share2 size={17}/> Share job</button></div>
           {shareValue&&<label className="share-label">Share link<input readOnly value={shareValue} onFocus={e=>e.currentTarget.select()}/></label>}{notice&&<p role="status">{notice}</p>}
@@ -207,7 +208,7 @@ function App() {
           <label><span>Salary range includes at least (USD)</span><input inputMode="numeric" aria-label="Minimum salary" value={filters.minPay} maxLength={7} placeholder="e.g. 100000" onChange={e=>update({minPay:e.target.value.replace(/\D/g,"").slice(0,7)})}/></label>
           <label><span>Pay period</span><select value={filters.payPeriod} onChange={e=>update({payPeriod:e.target.value})}><option value="year">Per year</option><option value="hour">Per hour</option></select></label>
           <label className="check"><input type="checkbox" checked={filters.salary} onChange={e=>update({salary:e.target.checked})}/> Salary disclosed</label>
-          <label className="check"><input type="checkbox" checked={filters.sponsored} onChange={e=>update({sponsored:e.target.checked})}/> Sponsorship stated</label>
+          <label><span>Visa sponsorship evidence</span><select value={sponsorshipFilter(filters.sponsorshipFilter,filters.sponsored)} onChange={e=>update({sponsorshipFilter:sponsorshipFilter(e.target.value),sponsored:false})}>{SPONSORSHIP_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           <label><span>Optional title keywords</span><input value={preference} maxLength={160} placeholder="e.g. frontend, backend" onChange={e=>{setPreference(e.target.value);setSort("relevant");setLimit(30);}}/></label>
           <label><span>Sort by</span><select value={sort} onChange={e=>{setSort(e.target.value==="relevant"?"relevant":"latest");setLimit(30);}}><option value="latest">Newest first</option><option value="relevant">Title keyword relevance</option></select></label>
           <div className="preference-actions"><button className="secondary" onClick={()=>{const next=readFilters(filters);setSavedSearch(next);writeStorage(preferencesKey,next);}}>Save search</button>{savedSearch&&<><button className="secondary" onClick={()=>{setFilters({...savedSearch,saved:false});setLimit(30);}}>Use saved search</button><button className="text-button" onClick={()=>{setSavedSearch(null);writeStorage(preferencesKey,null);}}>Remove saved search</button></>}</div>

@@ -68,7 +68,7 @@ test("v2 search filters, details, local preferences and theme work on mobile",as
  await expect(employment).toBeVisible();
  await employment.selectOption("full-time");
  await expect(employment).toHaveValue("full-time");
- await page.getByRole("checkbox",{name:"Sponsorship stated"}).check();
+ await page.getByRole("combobox",{name:"Visa sponsorship evidence"}).selectOption("stated");
  await page.getByRole("button",{name:"Save search",exact:true}).click();
  await page.getByRole("button",{name:"Software Engineer",exact:true}).click();
  await expect(page.getByRole("region",{name:"Job details"})).toContainText("Available (stated");
@@ -86,7 +86,7 @@ test("v2 search filters, details, local preferences and theme work on mobile",as
  await page.getByRole("button",{name:"Use saved search"}).click();
  await expect(page.getByRole("textbox",{name:"Search jobs"})).toHaveValue("React");
  await expect(page.getByRole("combobox",{name:"Employment type",exact:true})).toHaveValue("full-time");
- await expect(page.getByRole("checkbox",{name:"Sponsorship stated"})).toBeChecked();
+ await expect(page.getByRole("combobox",{name:"Visa sponsorship evidence"})).toHaveValue("stated");
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test("expired shared job cannot expose the listing",async({page})=>{
@@ -116,5 +116,27 @@ test("company page is shareable and company bookmarks persist",async({page})=>{
  await page.getByRole("link",{name:"Find and bookmark Walmart in the directory"}).click();
  await expect(page.getByRole("textbox",{name:"Find a company"})).toHaveValue("Walmart");
  await expect(page.getByRole("button",{name:"Remove saved company Walmart"})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test("visa sponsorship evidence distinguishes all categories without inferring eligibility",async({page})=>{
+ const data=fixture();data.version=2;
+ const base={...data.jobs[0],skills:[],level:""};
+ data.jobs=[{...base,sponsorship:"stated"},{...base,id:"b".repeat(32),title:"Systems Engineer",sponsorship:""},
+  {...base,id:"c".repeat(32),title:"Platform Engineer",sponsorship:"unavailable"}];
+ await page.route("**/jobs.json",r=>r.fulfill({json:data}));
+ await page.setViewportSize({width:375,height:760});
+ await page.goto(origin);
+ await expect(page.getByText("Sponsorship unconfirmed",{exact:true})).toBeVisible();
+ await expect(page.getByText("No sponsorship stated",{exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"More filters"}).click();
+ const filter=page.getByRole("combobox",{name:"Visa sponsorship evidence"});
+ await filter.selectOption("unknown");
+ await expect(page.getByRole("heading",{name:"Systems Engineer"})).toBeVisible();
+ await expect(page.getByRole("heading",{name:"Software Engineer"})).toHaveCount(0);
+ await filter.selectOption("unavailable");
+ await expect(page.getByRole("heading",{name:"Platform Engineer"})).toBeVisible();
+ await filter.selectOption("stated");
+ await expect(page.getByRole("heading",{name:"Software Engineer"})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
