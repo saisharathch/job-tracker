@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseSnapshot,freshJobs,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs,workplace,salaryRange,readFilters,jobIdFromHash} from "../public-board/src/model.ts";
+import {parseSnapshot,freshJobs,inventoryStatus,filterJobs,compactLocation,preferenceTerms,matchingTerms,orderJobs,workplace,salaryRange,readFilters,jobIdFromHash} from "../public-board/src/model.ts";
 import {employers,searchEmployers,companySlug,companyPage,companyBookmarks,directoryQuery} from "../public-board/src/directory.ts";
 const now=Date.parse("2026-12-10T15:00:00Z");
 const job={id:"a".repeat(32), company:"Example",title:"Software Engineer",location:"Chicago, IL",
@@ -95,4 +95,15 @@ test("company URLs and bookmark storage are stable and bounded to catalog",()=>{
  assert.deepEqual(companyBookmarks(["walmart","walmart","invalid",42]),["walmart"]);
  assert.deepEqual(directoryQuery("?view=companies&company=walmart"),{view:"companies",search:"Walmart",category:""});
  assert.equal(directoryQuery("?company=invalid&industry=invalid").category,"");
+});
+
+test("inventory status never treats unpublished, stale, or empty listings as employer vacancy counts",()=>{
+ assert.equal(inventoryStatus(null,now).state,"loading");
+ assert.equal(inventoryStatus(null,now,true).state,"unavailable");
+ assert.equal(inventoryStatus({version:1,generated_at:null,jobs:[]},now).state,"unpublished");
+ assert.deepEqual(inventoryStatus(snapshot,now),{state:"current",jobs:1,companies:1});
+ assert.equal(inventoryStatus(snapshot,now+9*3600000).state,"unavailable");
+ assert.equal(inventoryStatus({...snapshot,generated_at:"2026-12-10T16:00:00Z"},now).state,"unavailable");
+ assert.deepEqual(inventoryStatus({...snapshot,jobs:[]},now),{state:"empty",jobs:0,companies:0});
+ assert.equal(inventoryStatus({...snapshot,jobs:[{...job,last_seen_at:"2026-12-10T01:00:00Z"}]},now).state,"empty");
 });

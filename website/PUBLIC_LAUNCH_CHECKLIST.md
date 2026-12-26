@@ -203,3 +203,20 @@ website indexing or individual job publication without existing approvals.
   on another device. Existing stale listing and source approval gates remain.
 - Check quotas, privacy and account deletion procedures; no guest import or
   real-time background listeners. Disable cloud mode and redeploy for rollback.
+
+
+### Phase 100 — First employer permission outreach and public inventory transparency
+
+- Run **Public employer verification pilot** on main with live_collection=false.
+  The summary includes at most five prioritized draft permission requests based
+  on the recorded pilot evidence. Review the drafts, locate appropriate contacts
+  through the linked official employer references, and send only if appropriate.
+  The script never sends messages, assumes a contact address, approves a source
+  or changes configuration. Collection-only and publication permission are
+  separate scopes. Conflicting source identities require reconciliation first.
+- The company directory now explains whether published individual listings are
+  unavailable, not yet published, empty, or currently available. Counts come
+  only from fresh public snapshot rows; they never imply an employer has no vacancies.
+- After the public deployment, verify the availability notice, company search,
+  bookmarks, anonymous browsing and job listing tabs. No publication gates or
+  private tracker credentials are changed.
