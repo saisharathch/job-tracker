@@ -53,6 +53,16 @@ export function freshJobs(s: Snapshot, now: number): Job[] {
     return seen <= generated && now - seen <= EIGHT_HOURS && age >= 0 && age < 30;
   });
 }
+export function inventoryStatus(s:Snapshot|null, now:number, failed=false) {
+  if (!s) return {state:failed?"unavailable":"loading",jobs:0,companies:0} as const;
+  if (s.generated_at===null) return {state:failed?"unavailable":"unpublished",jobs:0,companies:0} as const;
+  const time=Date.parse(s.generated_at);
+  if (!Number.isFinite(time)||time>now||now-time>EIGHT_HOURS)
+    return {state:"unavailable",jobs:0,companies:0} as const;
+  const rows=freshJobs(s,now);
+  return {state:rows.length?"current":"empty",jobs:rows.length,
+    companies:new Set(rows.map(j=>j.company)).size} as const;
+}
 export type Workplace = "remote"|"hybrid"|"onsite"|"unknown";
 export function workplace(j:Job):Workplace {
   const hybrid=/\bhybrid\b/i.test(j.location);

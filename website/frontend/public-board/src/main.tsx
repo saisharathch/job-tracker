@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {ArrowUpRight, Bookmark, BriefcaseBusiness, Search, MapPin, SlidersHorizontal, Moon, Sun, Share2, X} from "lucide-react";
-import {parseSnapshot, freshJobs, filterJobs, EIGHT_HOURS, compactLocation, preferenceTerms, matchingTerms, orderJobs,
+import {parseSnapshot, freshJobs, inventoryStatus, filterJobs, EIGHT_HOURS, compactLocation, preferenceTerms, matchingTerms, orderJobs,
   initialFilters, readFilters, jobIdFromHash, workplace, LEVELS, TYPES, SKILLS} from "./model";
 import type {Snapshot, Filters, Job} from "./model";
 import {searchEmployers, categories, companySlug, companyPage, companyBookmarks, directoryQuery} from "./directory";
@@ -131,6 +131,7 @@ function App() {
     catch {setShareValue(value);setNotice("Copy the job link below.");}
   };
   const jobs = useMemo(()=>snapshot ? freshJobs(snapshot,now) : [],[snapshot,now]);
+  const inventory=useMemo(()=>inventoryStatus(snapshot,now,failed),[snapshot,now,failed]);
   const companies = useMemo(()=>[...new Set(jobs.map(j=>j.company))].sort(),[jobs]);
   const currentById=useMemo(()=>new Map(jobs.map(j=>[j.id,j])),[jobs]);
   const selected=currentById.get(selectedId);
@@ -188,7 +189,11 @@ function App() {
           {shareValue&&<label className="share-label">Share link<input readOnly value={shareValue} onFocus={e=>e.currentTarget.select()}/></label>}{notice&&<p role="status">{notice}</p>}
         </>:<><h2>{!snapshot&&!failed?"Checking this opportunity…":"This opportunity is no longer available here"}</h2><p>Browse current jobs or visit official company career pages.</p></>}
       </section>}
-      {view==="companies"?<section aria-labelledby="directory-title"><div className="results"><h2 id="directory-title">Official company career pages</h2><span aria-live="polite">{directory.length} {directory.length===1?"company":"companies"}</span></div>
+      {view==="companies"?<section aria-labelledby="directory-title"><aside className="inventory-status" aria-label="Public listing availability" aria-live="polite">
+        <div><strong>{inventory.state==="current"?`${inventory.jobs} current ${inventory.jobs===1?"listing":"listings"} across ${inventory.companies} ${inventory.companies===1?"employer":"employers"}`:inventory.state==="loading"?"Checking public listings…":inventory.state==="unpublished"?"Individual listings not yet published":inventory.state==="empty"?"No current published listings":"Current listing update unavailable"}</strong>
+          <p>{inventory.state==="current"?"Published listings pass our source and freshness checks. Confirm availability on the employer’s site.":"Official career pages are still available below. Listing availability here does not indicate an employer has no vacancies."}</p></div>
+        {inventory.state==="current"&&<button className="secondary" onClick={()=>{browseJobs();closeJob();}}>Browse listings</button>}
+      </aside><div className="results"><h2 id="directory-title">Official company career pages</h2><span aria-live="polite">{directory.length} {directory.length===1?"company":"companies"}</span></div>
         <div className="directory-tools"><label className="search"><Search size={20}/><input aria-label="Find a company" placeholder="Find a company" value={companySearch} onChange={e=>{choseView.current=true;setCompanySearch(e.target.value);}}/></label><label><span className="sr-only">Industry</span><select value={category} onChange={e=>{choseView.current=true;setCategory(e.target.value);}}><option value="">All industries</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label><button className="secondary" aria-pressed={onlySavedCompanies} onClick={()=>{choseView.current=true;setOnlySavedCompanies(v=>!v);}}><Bookmark size={17}/> Saved companies ({savedCompanies.length})</button></div>
         <div className="directory">{directory.map(e=><article className="employer" key={e.name}><div className="initials" aria-hidden="true">{e.name.slice(0,2).toUpperCase()}</div><div><a className="company" href={e.url} target="_blank" rel="noopener noreferrer">{e.name}<ArrowUpRight size={15}/></a><p>{e.category}</p><a className="text-button company-page" aria-label={e.name+" company page"} href={companyPage(e.name)}>Company page</a>{!!countByCompany.get(e.name)&&<button className="text-button" onClick={()=>{setView("jobs");setFilters({...initialFilters,company:e.name});setLimit(30);}}>{countByCompany.get(e.name)} current jobs</button>}</div><button className="icon-button company-bookmark" aria-label={(savedCompanies.includes(companySlug(e.name))?"Remove saved company ":"Save company ")+e.name} aria-pressed={savedCompanies.includes(companySlug(e.name))} disabled={cloudBlocked} onClick={()=>toggleCompany(e.name)}><Bookmark size={18} fill={savedCompanies.includes(companySlug(e.name))?"currentColor":"none"}/></button></article>)}</div>
         {!directory.length&&<p role="status">No companies found.</p>}</section>:<>
@@ -215,7 +220,7 @@ function App() {
       </>}
       <div className="results"><h2>{view==="recent"?"Recently viewed":filters.saved?"Saved opportunities":"Latest opportunities"}</h2><span aria-live="polite">{isCurrent?visible.length+(visible.length===1?" job":" jobs"):""}</span></div>
       {!isCurrent?<div className="empty" role="status"><strong>{!snapshot&&!failed?"Loading opportunities…":"Explore employers directly"}</strong><p>{snapshot?.generated_at||failed?"A current listing update is unavailable. Visit the official company pages in the meantime.":"Individual job listings are not published yet. Browse the official company career pages for openings."}</p><button className="secondary" onClick={()=>setView("companies")}>Browse company careers</button></div>:<>
-        {!visible.length&&<div className="empty">{view==="recent"?"No recently viewed opportunities are still current.":filters.saved?"No saved opportunities match your current filters.":"No current jobs match your filters."}{view==="jobs"&&!filters.saved&&<button className="secondary" onClick={()=>setView("companies")}>Browse company careers</button>}</div>}
+        {!visible.length&&<div className="empty">{view==="recent"?"No recently viewed opportunities are still current.":filters.saved?"No saved opportunities match your current filters.":jobs.length===0?"No current published listings. Employers may have openings on their official career pages.":"No current jobs match your filters."}{view==="jobs"&&!filters.saved&&<button className="secondary" onClick={()=>setView("companies")}>Browse company careers</button>}</div>}
         {failed&&<p className="muted" role="status">Showing current listings from the last successful update.</p>}
         <div className="list">{visible.slice(0,limit).map(card)}</div>
         {visible.length>limit&&<button className="secondary more" onClick={()=>setLimit(n=>n+30)}>Show more jobs</button>}
