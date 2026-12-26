@@ -1003,3 +1003,29 @@ manual shadow sync is unchanged.
 The encrypted backup failure is unrelated: configure the existing
 `BACKUP_ENCRYPTION_KEY` securely according to the backup instructions above.
 This phase neither modifies secrets nor claims a backup was created.
+
+
+### Phase 97 — Private ATS source migration and diagnostics (2026-12-25)
+
+- [Upgrade careers](https://www.upgrade.com/careers/) links its main jobs button to
+  [Ashby](https://jobs.ashbyhq.com/upgrade). Two regional links still point to
+  Greenhouse and showed zero results at review time. The private collector
+  switches an enabled exact legacy Upgrade row only after a nonempty, complete,
+  correctly scoped Ashby response. A conflict, empty/partial response or network
+  error retains the existing source and reports failure. No provider IDs are
+  rewritten; legacy active Greenhouse records become Pending verification only
+  after successful complete Ashby collection, retaining original keys, dates,
+  application history and notes. New Ashby requisitions use their own keys.
+  Review possible cross-provider duplicates manually: titles alone cannot establish
+  equivalence. The new endpoint does not prove coverage of all regional pages.
+- [Coursera's official careers portal](https://careers.coursera.com/homepage)
+  links to [its jobs search](https://careers.coursera.com/jobs/search/careers).
+  Its old Greenhouse API returned 404 in scheduled collection. A complete
+  replacement adapter has not been verified; the old exact source is held
+  and remains a reported collection error, not a successful empty board.
+  Candidate catalog and expansion no longer propose the stale board.
+- Public employer sources, approval gates, workflow failure reporting, credentials
+  and private mirror safeguards are unchanged. After merge, inspect the run log,
+  Companies row for Upgrade, legacy Pending verification records, and the mirror.
+  Expect a partial/red collection while Coursera remains unresolved; do not
+  enable a guessed adapter or approve public publication to make checks green.

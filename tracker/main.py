@@ -15,6 +15,7 @@ from . import aggregators, config, custom, filters, matcher, sheet, chewy, enric
 from .adapters import ADAPTERS, detect_ats, fetch_jobs
 from .board_integrity import complete_board
 from .collection_outcome import source_hold, finish_collection
+from .source_migration import migrate, replacement, failure_message, migration_conflict
 from . import posting_dates
 from .compensation import employment_type
 from .listing_urls import walmart_verified
@@ -136,6 +137,8 @@ def fetch_company(c):
             raise ValueError("no careers_url")
         html = custom._fetch_text(c["careers_url"])
         c["ats_type"], c["board_token"] = custom.detect_embedded(html)   # page just embeds an ATS?
+    if replacement(c["company"], c["ats_type"], c["board_token"]):
+        return migrate(c, fetch_jobs)
     if hold := source_hold(c["company"], c["ats_type"], c["board_token"]):
         raise ValueError(hold)
     if c["ats_type"] in ADAPTERS:
@@ -171,7 +174,8 @@ def run(only="all", *, defer_partial=False):
     walmart_stats = None
 
     if only in ("all", "ats"):
-        companies = [c for c in sheet.read_companies(companies_ws) if c["enabled"]]
+        registered_companies = sheet.read_companies(companies_ws)
+        companies = [c for c in registered_companies if c["enabled"]]
         from . import walmart_incremental
         walmart = next((c for c in companies if c["company"].casefold()=="walmart" and c["ats_type"]=="workday"), None)
         if walmart:
@@ -201,9 +205,13 @@ def run(only="all", *, defer_partial=False):
             if c["ats_type"]=="indexed":
                 validated[c["company"]]=[]
                 workday_validated[c["company"]]=[]
-        before = {c["row"]: (c["ats_type"], c["board_token"]) for c in companies}
+        before = {c["row"]: (c["ats_type"], c["board_token"], c["careers_url"]) for c in companies}
+        blocked = {c["row"] for c in companies if migration_conflict(c, registered_companies)}
+        for c in companies:
+            if c["row"] in blocked:
+                errors.append(f"{c['company']}: Replacement source conflicts with another registered row; manual review required")
         with ThreadPoolExecutor(max_workers=5) as pool:
-            futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated}
+            futures = {pool.submit(fetch_company, c): c for c in companies if c["company"] not in validated and c["row"] not in blocked}
             for name, fetched in validated.items():
                 all_jobs += fetched
                 fetched_ok.add(name)
@@ -227,13 +235,13 @@ def run(only="all", *, defer_partial=False):
                     elif c["ats_type"] in ("greenhouse", "ashby", "lever") and c["company"] not in complete:
                         errors.append(f"{c['company']}: Native board completeness unconfirmed")
                 except Exception as e:
-                    errors.append(f"{c['company']}: {e}")
+                    errors.append(f"{c['company']}: {e if isinstance(e, ValueError) else failure_message(e)}")
         for c in companies:                      # write discovered ATS info back (main thread)
             if (c["company"] in fetched_ok and
                     (c["ats_type"] not in ("greenhouse","ashby","lever") or c["company"] in complete)
-                    and (c["ats_type"], c["board_token"]) != before[c["row"]] and c["ats_type"]):
-                companies_ws.update([[c["ats_type"], c["board_token"]]], f"C{c['row']}:D{c['row']}",
-                                    value_input_option="RAW")
+                    and (c["ats_type"], c["board_token"], c["careers_url"]) != before[c["row"]] and c["ats_type"]):
+                companies_ws.update([[c["careers_url"], c["ats_type"], c["board_token"]]],
+                                    f"B{c['row']}:D{c['row']}", value_input_option="RAW")
 
     if only != "ats":
         raise ValueError("Chewy pilot supports company boards only")

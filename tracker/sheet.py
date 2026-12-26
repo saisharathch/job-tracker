@@ -33,7 +33,7 @@ def dict_to_list(d, cols):
     return [d.get(c, "") for c in cols]
 
 
-def plan_changes(existing_rows, current, fetched_companies, now, close_after=None):
+def plan_changes(existing_rows, current, fetched_companies, now, close_after=None, *, retired_prefixes=()):
     """
     existing_rows: list of (sheet_row_number, dict) already in the Jobs tab
     current:       {job_key: dict} jobs matched in this run
@@ -79,6 +79,12 @@ def plan_changes(existing_rows, current, fetched_companies, now, close_after=Non
                 stats["closed"] += 1
             continue
         if old.get("company") not in fetched_companies:
+            continue
+        if retired_prefixes and key.startswith(retired_prefixes):
+            # Preserve identity, application history and last observation. The new
+            # provider cannot establish the status of a legacy requisition.
+            if old.get("status") == "Active":
+                updates.append((n, {**old, "status": "Pending verification"}))
             continue
         missing = _int(old.get("missing_runs")) + 1
         row = {**old, "missing_runs": missing}
@@ -173,6 +179,8 @@ def company_tab(sh, name, known_tabs=None):
 
 def update_company_tabs(sh, legacy, companies, current, now, complete=None, observed=None, rejected=None):
     from .eligibility import stored_reason
+    from .source_migration import retired_prefixes
+    sources = {c['company']: (c['ats_type'], c['board_token']) for c in companies}
     rejected = rejected or {}
     old_rows = read_jobs(legacy) if legacy is not None else []
     names = {}
@@ -209,7 +217,8 @@ def update_company_tabs(sh, legacy, companies, current, now, complete=None, obse
         safe = {name} if name in (complete or set()) else set()
         # A posting still on the board but no longer matching is not expired.
         candidates = [(n, row) for n, row in existing if row.get("job_key") in matches or row.get("job_key") not in (observed or set())]
-        updates, appends, counts = plan_changes(candidates, matches, safe, now)
+        updates, appends, counts = plan_changes(candidates, matches, safe, now,
+                                                retired_prefixes=retired_prefixes(name, *sources.get(name, ('', ''))))
         excluded = [(n, {**row, 'status': 'Excluded'}) for n, row in existing
                     if row.get('job_key') not in matches and (row.get('job_key') in rejected or stored_reason(row))
                     and row.get('status') != 'Excluded']

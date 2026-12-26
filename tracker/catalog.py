@@ -1,11 +1,12 @@
 """Candidate company catalog. Entries require live verification before enabling."""
 GROUPS = {
-    "greenhouse": """DoorDash:doordash;Instacart:instacart;Chime:chime;Affirm:affirm;Brex:brex;Plaid:plaid;Gusto:gusto;SoFi:sofi;Oscar Health:oscar;Etsy:etsy;Coupang:coupang;Toast:toast;Marqeta:marqeta;Braze:braze;Amplitude:amplitude;Box:box;Asana:asana;Okta:okta;MongoDB:mongodb;Elastic:elastic;Datadog:datadog;Cloudflare:cloudflare;Confluent:confluent;Nutanix:nutanix;Rubrik:rubrik;Fivetran:fivetran;Samsara:samsara;Squarespace:squarespace;Yelp:yelp;Duolingo:duolingo;Coursera:coursera;Udemy:udemy;Shipt:shipt;Gopuff:gopuff;ThredUp:thredup;Poshmark:poshmark;StockX:stockx;Faire:faire;Flexport:flexport;ShipBob:shipbob;Redfin:redfin;Opendoor:opendoor;Carvana:carvana;The RealReal:therealreal;Warby Parker:warbyparker;Peloton:peloton;Oura:oura;WHOOP:whoop;Hims & Hers:himsandhers;GoodRx:goodrx;Ro:ro;Headspace:headspace;Spring Health:springhealth;One Medical:onemedical;Upstart:upstart;LendingClub:lendingclub;Upgrade:upgrade;Wealthfront:wealthfront;Betterment:betterment;Rocket Money:rocketmoney;Achieve:achieve;NerdWallet:nerdwallet;Klaviyo:klaviyo;BigCommerce:bigcommerce;Contentful:contentful;Algolia:algolia;Yotpo:yotpo;Recharge:recharge;Attentive:attentive;Shippo:shippo;Loop Returns:loopreturns;Rokt:rokt;NexHealth:nexhealth;Procore:procore;ServiceTitan:servicetitan;Smartsheet:smartsheet;Docusign:docusign;Relativity:relativity;HealthVerity:healthverity""",
-    "ashby": """Mercury:mercury;Deel:deel;Airtable:airtable;Notion:notion;Retool:retool;Glean:glean;Attio:attio;PostHog:posthog;Abridge:abridge;Vercel:vercel;Supabase:supabase;Ashby:ashby;Linear:linear;Clay:clay;Flock Safety:flocksafety""",
+    "greenhouse": """DoorDash:doordash;Instacart:instacart;Chime:chime;Affirm:affirm;Brex:brex;Plaid:plaid;Gusto:gusto;SoFi:sofi;Oscar Health:oscar;Etsy:etsy;Coupang:coupang;Toast:toast;Marqeta:marqeta;Braze:braze;Amplitude:amplitude;Box:box;Asana:asana;Okta:okta;MongoDB:mongodb;Elastic:elastic;Datadog:datadog;Cloudflare:cloudflare;Confluent:confluent;Nutanix:nutanix;Rubrik:rubrik;Fivetran:fivetran;Samsara:samsara;Squarespace:squarespace;Yelp:yelp;Duolingo:duolingo;Udemy:udemy;Shipt:shipt;Gopuff:gopuff;ThredUp:thredup;Poshmark:poshmark;StockX:stockx;Faire:faire;Flexport:flexport;ShipBob:shipbob;Redfin:redfin;Opendoor:opendoor;Carvana:carvana;The RealReal:therealreal;Warby Parker:warbyparker;Peloton:peloton;Oura:oura;WHOOP:whoop;Hims & Hers:himsandhers;GoodRx:goodrx;Ro:ro;Headspace:headspace;Spring Health:springhealth;One Medical:onemedical;Upstart:upstart;LendingClub:lendingclub;Wealthfront:wealthfront;Betterment:betterment;Rocket Money:rocketmoney;Achieve:achieve;NerdWallet:nerdwallet;Klaviyo:klaviyo;BigCommerce:bigcommerce;Contentful:contentful;Algolia:algolia;Yotpo:yotpo;Recharge:recharge;Attentive:attentive;Shippo:shippo;Loop Returns:loopreturns;Rokt:rokt;NexHealth:nexhealth;Procore:procore;ServiceTitan:servicetitan;Smartsheet:smartsheet;Docusign:docusign;Relativity:relativity;HealthVerity:healthverity""",
+    "ashby": """Upgrade:upgrade;Mercury:mercury;Deel:deel;Airtable:airtable;Notion:notion;Retool:retool;Glean:glean;Attio:attio;PostHog:posthog;Abridge:abridge;Vercel:vercel;Supabase:supabase;Ashby:ashby;Linear:linear;Clay:clay;Flock Safety:flocksafety""",
     "lever": """Zipline:zipline;Nuro:nuro"""
 }
 # Confirmed public employer pages, not necessarily working extraction endpoints.
 OFFICIAL = [
+    ("Coursera", "https://careers.coursera.com/jobs/search/careers"),
     ("Walmart", "https://careers.walmart.com/us/en/home/careers-areas/technology/software-engineering-and-architecture"),
     ("Target", "https://corporate.target.com/careers/career-areas/corporate/target-tech"),
     ("Costco", "https://careers.costco.com/jobs"),
@@ -48,7 +49,7 @@ def publish(sh):
         key = r[0].casefold()
         if key not in target:
             changes.append({"range": f"F{i}", "values": [["Out of current product/retail focus; retained for history"]]})
-        elif target[key][5].startswith("Official careers page") and r[1] != target[key][1]:
+        elif (target[key][5].startswith("Official careers page") or key == "upgrade") and r[1:4] != target[key][1:4]:
             changes.append({"range": f"B{i}:F{i}", "values": [target[key][1:]]})
     if changes:
         ws.batch_update(changes, value_input_option="RAW")

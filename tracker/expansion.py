@@ -8,6 +8,7 @@ import re
 from datetime import datetime,timezone,timedelta
 from . import sheet
 from .board_integrity import complete_board
+from .collection_outcome import source_hold
 
 CANDIDATES=[
     ("Instacart","instacart"),("Coupang","coupang"),("Shipt","shipt"),
@@ -26,7 +27,7 @@ CANDIDATES=[
     ("Docusign","docusign"),("GoodRx","goodrx"),("Spring Health","springhealth"),
     ("Hims & Hers","himsandhers"),("Oscar Health","oscar"),("Ro","ro"),
     ("ShipBob","shipbob"),("Shippo","shippo"),("Yelp","yelp"),
-    ("Duolingo","duolingo"),("Coursera","coursera"),("Udemy","udemy"),
+    ("Duolingo","duolingo"),("Udemy","udemy"),
     ("Redfin","redfin"),("Opendoor","opendoor"),("BigCommerce","bigcommerce"),
     ("Squarespace","squarespace"),("Recharge","recharge"),("Yotpo","yotpo"),
     ("Relativity","relativity"),("Smartsheet","smartsheet"),
@@ -70,7 +71,7 @@ def pick(existing,history,now,limit=MAX_ATTEMPTS):
     if len(names)>=MAX_COMPANIES:return []
     due=[]
     for i,(name,token) in enumerate(candidate_pool()):
-        if normalize(name) in names or token.casefold() in tokens:continue
+        if normalize(name) in names or token.casefold() in tokens or source_hold(name,"greenhouse",token):continue
         old=history.get(name,{})
         if old.get("next_attempt_utc","")>now.isoformat():continue
         due.append((old.get("last_attempt_utc",""),i,name,token))

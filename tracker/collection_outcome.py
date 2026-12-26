@@ -9,6 +9,8 @@ UPGRADE_REVIEW = "Legacy Greenhouse board withheld: employer links to Ashby; rec
 def source_hold(company, ats, token):
     if ((company or "").strip().casefold(), ats, (token or "").casefold()) == ("upgrade", "greenhouse", "upgrade"):
         return UPGRADE_REVIEW
+    if ((company or "").strip().casefold(), ats, (token or "").casefold()) == ("coursera", "greenhouse", "coursera"):
+        return "Legacy Greenhouse source withheld: official careers portal changed; replacement adapter unverified"
     return None
 
 
